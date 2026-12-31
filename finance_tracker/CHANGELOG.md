@@ -1,3 +1,9 @@
+# 1.3.1
+
+- Show the recorded Vanguard holdings estimate in the investment account cards when a confirmed balance is missing, or when a newer valuation uses holdings at least as recent as the confirmed snapshot.
+- Current overview shows explicitly estimated net worth or a labelled partial subtotal with missing-account and stale-input notices. Confirmed net worth history, Home Assistant sensors, balance records and available-to-spend calculations remain unchanged.
+- Shared valuation logic flags subsequent recorded investment activity; incomplete quotes are never treated as zero. No new market price feed.
+
 # 1.3.0
 
 - Opt-in read-only Openfeed schedule, encrypted grant-bound credential persistence and refresh rotation.

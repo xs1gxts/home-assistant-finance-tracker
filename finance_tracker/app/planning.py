@@ -5,6 +5,7 @@ from statistics import median
 from pathlib import Path
 import sqlite3, os, re
 from ledger import money, day
+from valuation import current_estimated_worth
 
 SCHEMA2 = """
 CREATE TABLE IF NOT EXISTS budgets(id INTEGER PRIMARY KEY,category_id INTEGER REFERENCES categories(id),period TEXT NOT NULL CHECK(period IN ('weekly','fortnightly','monthly')),amount_minor INTEGER NOT NULL CHECK(amount_minor>0),UNIQUE(category_id,period));
@@ -190,7 +191,7 @@ class Planning:
             emergency=None if s['essential_monthly_minor']=='' else int(s['essential_monthly_minor'])*int(s['emergency_months'])
             alerts=[{'type':'budget','text':f"{x['category']} · {x['period']} budget {x['status']}"} for x in b if x['status'] in ('warning','over')]
             alerts += [{'type':'bill','text':f"{x['label']} due {x['due_date']}"} for x in commit if x['status']=='open' and x['due_date']<=iso(d+timedelta(days=3))]
-            return {'as_of':iso(d),'settings':{k:s[k] for k in DEFAULTS},'cash_accounts':cash_accounts(c),'net_worth':summary,'net_worth_history':list(reversed(history)),'safe_to_spend':safe,'payday':{'weekday':'Wednesday','next':safe['next_payday'],'days':(dt(safe['next_payday'])-d).days,'today':d.weekday()==2},'forecast':pay,'cash_flow_scenarios':projected_flows(d,pay,commit),'budgets':b,'goals':goals,'commitments':commit,'recurring_candidates':recurring(c,d),'transfer_candidates':transfer_candidates(c),'transfer_pairs':[dict(r) for r in c.execute('SELECT p.*,n.description negative_description,q.description positive_description,n.amount_minor,n.posted_date FROM transfer_pairs p JOIN transactions n ON n.id=p.negative_id JOIN transactions q ON q.id=p.positive_id ORDER BY p.id DESC LIMIT 100')],'emergency_target_minor':emergency,'weekly':report(c,weekly_start,d+timedelta(days=1)),'monthly':report(c,monthly_start,d+timedelta(days=1)),'financial_year':report(c,fy,d+timedelta(days=1)),'alerts':alerts}
+            return {'as_of':iso(d),'settings':{k:s[k] for k in DEFAULTS},'cash_accounts':cash_accounts(c),'net_worth':summary,'current_valuation':current_estimated_worth(c,d,summary),'net_worth_history':list(reversed(history)),'safe_to_spend':safe,'payday':{'weekday':'Wednesday','next':safe['next_payday'],'days':(dt(safe['next_payday'])-d).days,'today':d.weekday()==2},'forecast':pay,'cash_flow_scenarios':projected_flows(d,pay,commit),'budgets':b,'goals':goals,'commitments':commit,'recurring_candidates':recurring(c,d),'transfer_candidates':transfer_candidates(c),'transfer_pairs':[dict(r) for r in c.execute('SELECT p.*,n.description negative_description,q.description positive_description,n.amount_minor,n.posted_date FROM transfer_pairs p JOIN transactions n ON n.id=p.negative_id JOIN transactions q ON q.id=p.positive_id ORDER BY p.id DESC LIMIT 100')],'emergency_target_minor':emergency,'weekly':report(c,weekly_start,d+timedelta(days=1)),'monthly':report(c,monthly_start,d+timedelta(days=1)),'financial_year':report(c,fy,d+timedelta(days=1)),'alerts':alerts}
     def save_settings(self,b,d=None):
         d=d or today();anchor=b.get('fortnight_anchor','')
         if anchor:
