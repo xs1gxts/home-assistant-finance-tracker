@@ -23,7 +23,7 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(audit.pages,expected);self.assertEqual(audit.tabs,expected)
         self.assertEqual(audit.errors,[]);self.assertEqual(audit.stack,[])
         self.assertTrue(all(n==1 for n in Counter(audit.ids).values()))
-        for f in ('app.js','planning.js','dashboard.js','portfolio.js','insights.js','system.js','bank.js','inbox.js'):
+        for f in ('app.js','planning.js','dashboard.js','portfolio.js','insights.js','system.js','bank.js','inbox.js','openfeed.js'):
             self.assertTrue(set(re.findall(r"\$\('([^']+)'\)",(ROOT/f).read_text()))<=set(audit.ids))
     def test_transaction_filters(self):
         with tempfile.TemporaryDirectory() as d:

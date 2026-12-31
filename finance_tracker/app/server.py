@@ -11,6 +11,7 @@ from portfolio import Portfolio
 from insights import Insights
 from bank_sync import BankSync
 from inbox import Inbox
+from openfeed_setup import OpenfeedSetup
 
 os.umask(0o077)
 ROOT=Path(__file__).parent
@@ -27,6 +28,7 @@ INSIGHTS=Insights(LEDGER)
 BANK=BankSync(LEDGER,CONFIG)
 BRIDGE=Bridge(LEDGER,PLANNING,Core(os.getenv("SUPERVISOR_TOKEN","") if not DEV else ""),CONFIG)
 INBOX=Inbox(LEDGER,DATA/'test-inbox' if DEV else Path('/config/finance-inbox'),CONFIG,BRIDGE.core.request)
+OPENFEED=OpenfeedSetup(DATA)
 SESSIONS={}; LOCK=threading.Lock(); FAILURES=[]
 MAX_BODY=2_200_000
 class BoundedServer(ThreadingHTTPServer):
@@ -86,9 +88,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed(): return self.send(403,{'error':'Ingress only.'})
         path=urlsplit(self.path).path
         try:
-            if method=='GET' and path in ('/','/index.html','/app.js','/planning.js','/dashboard.js','/portfolio.js','/insights.js','/system.js','/bank.js','/inbox.js','/style.css'):
+            if method=='GET' and path in ('/','/index.html','/app.js','/planning.js','/dashboard.js','/portfolio.js','/insights.js','/system.js','/bank.js','/inbox.js','/openfeed.js','/style.css'):
                 filename='index.html' if path in ('/','/index.html') else path[1:]
-                ctype={'index.html':'text/html; charset=utf-8','app.js':'application/javascript','planning.js':'application/javascript','dashboard.js':'application/javascript','portfolio.js':'application/javascript','insights.js':'application/javascript','system.js':'application/javascript','bank.js':'application/javascript','inbox.js':'application/javascript','style.css':'text/css'}[filename]
+                ctype={'index.html':'text/html; charset=utf-8','app.js':'application/javascript','planning.js':'application/javascript','dashboard.js':'application/javascript','portfolio.js':'application/javascript','insights.js':'application/javascript','system.js':'application/javascript','bank.js':'application/javascript','inbox.js':'application/javascript','openfeed.js':'application/javascript','style.css':'text/css'}[filename]
                 return self.send(200,(ROOT/filename).read_bytes(),ctype)
             if method=='POST' and path=='/api/login':
                 provided=self.body().get('passphrase','')
@@ -110,9 +112,10 @@ class Handler(BaseHTTPRequestHandler):
             if method=='GET':
                 if path=='/api/session': return self.send(200,{'csrf':csrf})
                 if path=='/api/accounts': return self.send(200,LEDGER.accounts())
+                if path=='/api/openfeed/setup':return self.send(200,OPENFEED.view())
                 if path=='/api/inbox/status':return self.send(200,INBOX.view())
                 if path=='/api/bank/status':return self.send(200,BANK.view())
-                if path=='/api/system':return self.send(200,{'version':'1.2.0',**LEDGER.backup_status()})
+                if path=='/api/system':return self.send(200,{'version':'1.2.1',**LEDGER.backup_status()})
                 if path=='/api/backup/download':
                     name=parse_qs(urlsplit(self.path).query).get('name',[''])[0]
                     with LEDGER.open_backup(name) as f:return self.send_file(f,os.fstat(f.fileno()).st_size,'application/octet-stream','finance-'+name)
@@ -161,6 +164,10 @@ class Handler(BaseHTTPRequestHandler):
                 if path.startswith('/api/portfolio/'):
                     action={'holdings':PORTFOLIO.holdings,'quotes':PORTFOLIO.quotes,'activity':PORTFOLIO.activity,'remove':PORTFOLIO.remove_activity}.get(path.rsplit('/',1)[-1])
                     if action: return self.send(200,action(b))
+                if path=='/api/openfeed/key':
+                    password=b.get('passphrase')
+                    if isinstance(password,str) and hmac.compare_digest(password.encode(),PASS.encode()):raise ValueError('Use a different passphrase from your dashboard password.')
+                    return self.send(200,OPENFEED.generate(password))
                 if path=='/api/inbox/scan':
                     if not INBOX.enabled():raise ValueError('CSV inbox is disabled.')
                     threading.Thread(target=INBOX.scan,daemon=True).start();return self.send(202,{'ok':True})

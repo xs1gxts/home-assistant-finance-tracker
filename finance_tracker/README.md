@@ -1,3 +1,7 @@
+# v1.2.1 – Openfeed registration preparation
+
+See OPENFEED_SETUP.md. Generate an encrypted signing key locally and register its public JWKS. This release does not contact Openfeed or activate automatic imports.
+
 # v1.2.0 – Subscription-free CSV inbox
 
 See CSV_INBOX_SETUP.md for setup, review and security guidance. Existing provider integration remains disabled by default.

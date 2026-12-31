@@ -13,3 +13,8 @@ options.json
 ha_bridge_state.json
 backups/
 data/
+
+*.pem
+*.key
+openfeed-registration/
+.openfeed-*/
