@@ -1,3 +1,7 @@
+# v1.2.0 – Subscription-free CSV inbox
+
+See CSV_INBOX_SETUP.md for setup, review and security guidance. Existing provider integration remains disabled by default.
+
 # Finance Tracker v1.0.0 (Phase 9 release candidate)
 
 See RELEASE_GUIDE.md for upgrade, backup/download/recovery, security and device acceptance. All nine planned development phases are included, with manual financial data acquisition and optional HA grocery/sensor integrations.

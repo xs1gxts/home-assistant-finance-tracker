@@ -129,12 +129,23 @@ class Ledger:
         with self.db() as c:
             digest,rows,ambiguous,exact=self._plan(c,id,raw)
             return {'rows':rows[:100],'total':len(rows),'new':sum(not r['duplicate'] for r in rows),'duplicates':sum(r['duplicate'] for r in rows),'ambiguous':ambiguous,'exact':exact,'sha256':digest}
-    def commit(self,id,raw,review=False,expected=None):
+    def commit(self,id,raw,review=False,expected=None,automatic=False):
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
             digest,rows,ambiguous,exact=self._plan(c,id,raw)
             if expected!=digest: raise ValueError('Preview the same file first.')
+            if automatic and c.execute('SELECT 1 FROM imports WHERE account_id!=? AND sha256=?',(id,digest)).fetchone():
+                raise ValueError('Same file was imported for another account; check the account assignment.')
             if exact: return {'inserted':0,'skipped':len(rows)}
+            if automatic:
+                signature_counts=Counter(r['signature'] for r in rows)
+                if ambiguous or any(r['running_balance_minor'] is None and signature_counts[r['signature']]>1 for r in rows):raise ValueError('Possible duplicate without running balance; review manually.')
+                if any(r['posted_date']>datetime.now(timezone(timedelta(hours=10))).date().isoformat() for r in rows):raise ValueError('Future transaction dates; review manually.')
+                # Only unattended append of genuinely non-overlapping dates. Exact matching
+                # rows with running balances can be skipped, but new rows on existing dates need review.
+                existing_dates={r[0] for r in c.execute('SELECT DISTINCT posted_date FROM transactions WHERE account_id=?',(id,))}
+                if any(not r['duplicate'] and r['posted_date'] in existing_dates for r in rows):
+                    raise ValueError('New rows overlap existing transaction dates; review manually.')
             if ambiguous and not review: raise ValueError('Review possible identical transactions without balances before confirming.')
             n=0
             for r in rows:
