@@ -12,6 +12,7 @@ from insights import Insights
 from bank_sync import BankSync
 from inbox import Inbox
 from openfeed_setup import OpenfeedSetup
+from openfeed_auth import OpenfeedPreview
 
 os.umask(0o077)
 ROOT=Path(__file__).parent
@@ -29,6 +30,7 @@ BANK=BankSync(LEDGER,CONFIG)
 BRIDGE=Bridge(LEDGER,PLANNING,Core(os.getenv("SUPERVISOR_TOKEN","") if not DEV else ""),CONFIG)
 INBOX=Inbox(LEDGER,DATA/'test-inbox' if DEV else Path('/config/finance-inbox'),CONFIG,BRIDGE.core.request)
 OPENFEED=OpenfeedSetup(DATA)
+OPENFEED_PREVIEW=OpenfeedPreview(OPENFEED)
 SESSIONS={}; LOCK=threading.Lock(); FAILURES=[]
 MAX_BODY=2_200_000
 class BoundedServer(ThreadingHTTPServer):
@@ -112,10 +114,10 @@ class Handler(BaseHTTPRequestHandler):
             if method=='GET':
                 if path=='/api/session': return self.send(200,{'csrf':csrf})
                 if path=='/api/accounts': return self.send(200,LEDGER.accounts())
-                if path=='/api/openfeed/setup':return self.send(200,OPENFEED.view())
+                if path=='/api/openfeed/setup':return self.send(200,{**OPENFEED.view(),'connection':OPENFEED_PREVIEW.state(token)})
                 if path=='/api/inbox/status':return self.send(200,INBOX.view())
                 if path=='/api/bank/status':return self.send(200,BANK.view())
-                if path=='/api/system':return self.send(200,{'version':'1.2.1',**LEDGER.backup_status()})
+                if path=='/api/system':return self.send(200,{'version':'1.2.2',**LEDGER.backup_status()})
                 if path=='/api/backup/download':
                     name=parse_qs(urlsplit(self.path).query).get('name',[''])[0]
                     with LEDGER.open_backup(name) as f:return self.send_file(f,os.fstat(f.fileno()).st_size,'application/octet-stream','finance-'+name)
@@ -144,6 +146,7 @@ class Handler(BaseHTTPRequestHandler):
                 b=self.body()
                 if path=='/api/logout':
                     with LOCK: SESSIONS.pop(token,None)
+                    OPENFEED_PREVIEW.clear(token)
                     return self.send(200,{'ok':True},headers={'Set-Cookie':'finance_session=; Max-Age=0; HttpOnly; SameSite=Strict'})
                 if path=='/api/accounts': return self.send(200,{'id':LEDGER.create_account(b['label'],b['provider'],b['type'])})
                 if path=='/api/balance':
@@ -164,6 +167,12 @@ class Handler(BaseHTTPRequestHandler):
                 if path.startswith('/api/portfolio/'):
                     action={'holdings':PORTFOLIO.holdings,'quotes':PORTFOLIO.quotes,'activity':PORTFOLIO.activity,'remove':PORTFOLIO.remove_activity}.get(path.rsplit('/',1)[-1])
                     if action: return self.send(200,action(b))
+                if path=='/api/openfeed/start':return self.send(200,OPENFEED_PREVIEW.start(token,b.get('client_id'),b.get('passphrase')))
+                if path=='/api/openfeed/authorize':return self.send(200,OPENFEED_PREVIEW.authorize(token,b.get('callback')))
+                if path=='/api/openfeed/consent':return self.send(200,OPENFEED_PREVIEW.consent(token,b.get('callback')))
+                if path=='/api/openfeed/preview':return self.send(200,OPENFEED_PREVIEW.preview(token))
+                if path=='/api/openfeed/disconnect':
+                    OPENFEED_PREVIEW.clear(token);return self.send(200,{'ok':True})
                 if path=='/api/openfeed/key':
                     password=b.get('passphrase')
                     if isinstance(password,str) and hmac.compare_digest(password.encode(),PASS.encode()):raise ValueError('Use a different passphrase from your dashboard password.')

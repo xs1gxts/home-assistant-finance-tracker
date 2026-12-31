@@ -1,3 +1,7 @@
+# 1.2.2
+- Phase 12B: temporary Openfeed consent and read-only account/transaction count test. No persistent bank imports or balance changes yet.
+- Keeps OAuth credentials in backend memory, validates state/issuer and consent grant, supports DPoP nonce retry; no public callback listener.
+
 # 1.2.1
 - Phase 12A: local encrypted RSA signing key and public JWKS for private Openfeed application registration.
 - No Openfeed requests, grant creation, credits or live imports yet. Existing ledger and CSV inbox unchanged.
