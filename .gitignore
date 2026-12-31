@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.sqlite*
+*.db
+*.db-*
+*.csv
+*.xlsx
+*.pdf
+*.zip
+*.env
+.env*
+options.json
+ha_bridge_state.json
+backups/
+data/
