@@ -1,0 +1,29 @@
+# Phase 8 – Advanced Financial Intelligence (0.8.0)
+
+## Upgrade
+Back up the existing Finance Tracker add-on including its data. Stop it, replace the local add-on source with the new finance_tracker folder, reload local add-ons, update/rebuild to 0.8.0, then start. Use the same slug; do not uninstall. Three additive SQLite tables are created on startup, with the existing database, portfolio records, settings and backup mechanism retained. No bank or provider account credentials are required. No new network integrations or Home Assistant permissions.
+
+Open the **Insights** navigation tab.
+
+## Review the latest eight complete pay weeks
+The coverage form covers Wednesday through Tuesday in Brisbane, excluding the current incomplete pay week. Import or manually enter cash and savings account transactions and finish classification. Check only weeks for which you have verified all records (including any cash activity and legitimately empty weeks). Check the confirmation box and save. You can uncheck weeks to revoke confirmation; saved checks replace the current selections. A changed transaction or added cash account invalidates the corresponding fingerprint(s), and stale submissions are rejected. This is a manual completeness attestation, not automatic statement reconciliation. Debt, investment and super transactions are excluded from these insights; the existing bank ledger and accounts still retain them.
+
+## Variable income and four future Wednesday pay cycles
+At least four consecutive confirmed completed weeks ending with the most recent completed week are required. The observed minimum, median and maximum of classified wages (Income category, income kind) provide low/typical/high scenarios. An explicitly verified week with no wages counts as zero. Other income, transfers and interest are excluded. The older Investments & forecasts view retains its Phase 4 paid-week estimates, which do not require these newer confirmations; use Insights for the coverage-gated scenario.
+
+Enter your own ordinary weekly spending allowance (e.g. groceries, fuel, other everyday spending). Do not include anything already entered as an upcoming commitment in Bills & subscriptions. Blank means unknown; zero explicitly means no ordinary expenditure. The first interval starts today and ends next Tuesday; ordinary allowance is prorated by the remaining calendar days, rounded up to cents. No future wages assumed in that interval. Each following interval starts Wednesday and lasts seven days. Open due commitments are assigned to one interval only; overdue commitments are included in the first one. Cash flow is projected wages minus ordinary allowance minus entered unpaid commitments, not a balance forecast, and not a safe-to-spend estimate. Do not count past paid bills twice. Missing bills, transfers, unexpected expenses and irregular wage amounts can change results. Scenarios are not confidence intervals.
+
+## Trends, budget pacing and unusual charges
+Spending trends compare net classified expenses (expenses less refunds) from two adjacent four-week windows in cash/savings accounts. Both windows must be fully confirmed before the change is shown; otherwise only recorded amounts appear. Budget pacing uses the current existing budget spend compared with a simple uniform daily allocation; it does not predict overspending. It uses the same all-ledger budget scope as Phase 4. It shows days remaining and the number of unreviewed transactions.
+
+Unusual-expense candidates compare a cash/savings expense in the most recent 14 days with at least five earlier same-category expenses in the preceding 56 days, and flag amounts at least twice the historical median and at least $25 larger. This is a simple heuristic, not fraud detection, and partial history may give misleading results. The list shows up to 50 largest differences. Open ledger to inspect matching records (no classifications are changed). These additional alerts are dashboard-only; existing Phase 6 reminders remain unchanged.
+
+Subscription spending groups recorded cash/savings subscription expenses/refunds by normalized description over the same eight completed weeks. Shows net total, charge count, latest and prior charge. A difference may reflect a different service, partial billing or refund; it is not proof of a price increase. This is independent of existing recurring-payment detection and entered future commitments.
+
+## Savings projections and indicators
+Set a hypothetical weekly contribution for each existing savings goal. Blank clears the scenario. Weeks to goal = remaining amount divided by weekly contribution, rounded up. The next contribution is assumed to be next Wednesday, then weekly. No interest, withdrawals, missed contributions, investment return, or affordability assumption. Date shown for horizons up to 100 years; longer estimates show the week count only. Existing goals and account balances are unchanged. Indicators are transparent counts of reviewed weeks, unresolved transactions, overdue commitments, missing confirmed balances and readiness of the existing safe-to-spend calculation; there is no opaque credit or financial health score.
+
+Everything is calculated locally from SQLite. No new financial values, descriptions or insight details are published to Home Assistant. Existing Phase 6 preferences still control previously published sensors and reminders.
+
+## Verification
+50 Python tests: existing ledger, planning, Home Assistant bridge, portfolio, dashboard DOM and authenticated HTTP tests, plus coverage invalidation, empty/missing weeks, consecutive sample rules, commitment allocation, anomaly bounds, trends, subscriptions, goal projections, pacing and persistence. JavaScript syntax checked. No real financial account data, actual HA Green installation or browser rendering test performed in this build.

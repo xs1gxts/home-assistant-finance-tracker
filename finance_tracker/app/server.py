@@ -1,0 +1,190 @@
+import csv, io, json, os, secrets, threading, time, hmac, logging, tempfile, shutil
+from pathlib import Path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.cookies import SimpleCookie
+from urllib.parse import urlsplit, parse_qs
+from datetime import datetime, timezone, timedelta
+from ledger import Ledger, CATEGORIES
+from planning import Planning
+from ha_bridge import Bridge, Core
+from portfolio import Portfolio
+from insights import Insights
+from bank_sync import BankSync
+
+os.umask(0o077)
+ROOT=Path(__file__).parent
+DEV=os.getenv('FINANCE_DEV')=='1'
+DATA=Path(os.getenv('FINANCE_DATA','/data') if DEV else '/data')
+PORT=int(os.getenv('FINANCE_PORT','8099')) if DEV else 8099
+OPTIONS=DATA/'options.json'
+CONFIG={} if DEV or not OPTIONS.exists() else json.loads(OPTIONS.read_text())
+PASS=os.getenv('FINANCE_PASSPHRASE','') if DEV else CONFIG.get('dashboard_passphrase','')
+LEDGER=Ledger(DATA/'finance.sqlite3')
+PLANNING=Planning(LEDGER)
+PORTFOLIO=Portfolio(LEDGER)
+INSIGHTS=Insights(LEDGER)
+BANK=BankSync(LEDGER,CONFIG)
+BRIDGE=Bridge(LEDGER,PLANNING,Core(os.getenv("SUPERVISOR_TOKEN","") if not DEV else ""),CONFIG)
+SESSIONS={}; LOCK=threading.Lock(); FAILURES=[]
+MAX_BODY=2_200_000
+class BoundedServer(ThreadingHTTPServer):
+    # Limit concurrently active request threads on Green.
+    slots=threading.BoundedSemaphore(16)
+    def process_request(self,request,address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request);return
+        try:super().process_request(request,address)
+        except BaseException:self.slots.release();raise
+    def process_request_thread(self,request,address):
+        try:super().process_request_thread(request,address)
+        finally:self.slots.release()
+
+class Handler(BaseHTTPRequestHandler):
+    timeout=20
+    def send_file(self,file,length,ctype,name):
+        self.send_response(200);self.send_header('Content-Type',ctype)
+        self.send_header('Content-Length',str(length));self.send_header('Cache-Control','no-store')
+        self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer')
+        self.send_header('Content-Disposition',f'attachment; filename="{name}"')
+        self.end_headers();shutil.copyfileobj(file,self.wfile,65536)
+
+    server_version='Finance'; sys_version=''
+    def log_message(self,*args): pass
+    def send(self,status,body,ctype='application/json',headers=None):
+        data=body if isinstance(body,bytes) else json.dumps(body,ensure_ascii=False).encode()
+        self.send_response(status); self.send_header('Content-Type',ctype)
+        self.send_header('Content-Length',str(len(data))); self.send_header('Cache-Control','no-store')
+        self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Referrer-Policy','no-referrer')
+        self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'")
+        for k,v in (headers or {}).items(): self.send_header(k,v)
+        self.end_headers(); self.wfile.write(data)
+    def allowed(self):
+        return self.client_address[0] in (('127.0.0.1',) if DEV else ('172.30.32.2',))
+    def session(self):
+        try:
+            cookie=SimpleCookie(self.headers.get('Cookie','')); token=cookie['finance_session'].value
+            with LOCK:
+                s=SESSIONS.get(token)
+                if s and s[1]>time.monotonic(): return token,s[0]
+        except (KeyError,ValueError): pass
+        return None,None
+    def body(self):
+        if self.headers.get_content_type()!='application/json': raise ValueError('Expected JSON.')
+        if self.headers.get('Transfer-Encoding') or len(self.headers.get_all('Content-Length',[]))!=1:raise ValueError('Invalid request framing.')
+        try: n=int(self.headers.get('Content-Length','0'))
+        except ValueError: raise ValueError('Invalid content length.')
+        if not 0<n<=MAX_BODY: raise ValueError('Invalid request size.')
+        try: data=json.loads(self.rfile.read(n),parse_constant=lambda _: (_ for _ in ()).throw(ValueError('Invalid JSON number.')))
+        except (UnicodeDecodeError,json.JSONDecodeError): raise ValueError('Invalid JSON.')
+        if not isinstance(data,dict): raise ValueError('Expected object.')
+        return data
+    def do_GET(self): self.route('GET')
+    def do_POST(self): self.route('POST')
+    def route(self,method):
+        if not self.allowed(): return self.send(403,{'error':'Ingress only.'})
+        path=urlsplit(self.path).path
+        try:
+            if method=='GET' and path in ('/','/index.html','/app.js','/planning.js','/dashboard.js','/portfolio.js','/insights.js','/system.js','/bank.js','/style.css'):
+                filename='index.html' if path in ('/','/index.html') else path[1:]
+                ctype={'index.html':'text/html; charset=utf-8','app.js':'application/javascript','planning.js':'application/javascript','dashboard.js':'application/javascript','portfolio.js':'application/javascript','insights.js':'application/javascript','system.js':'application/javascript','bank.js':'application/javascript','style.css':'text/css'}[filename]
+                return self.send(200,(ROOT/filename).read_bytes(),ctype)
+            if method=='POST' and path=='/api/login':
+                provided=self.body().get('passphrase','')
+                with LOCK:
+                    now=time.monotonic(); FAILURES[:]=[x for x in FAILURES if x>now-300]
+                    if len(FAILURES)>=10: return self.send(429,{'error':'Too many attempts. Wait five minutes.'})
+                    if len(PASS)<12: return self.send(503,{'error':'Set a unique dashboard passphrase of at least 12 characters in add-on Configuration, then restart.'})
+                    if not isinstance(provided,str) or not hmac.compare_digest(PASS.encode(),provided.encode()):
+                        FAILURES.append(now); return self.send(401,{'error':'Incorrect dashboard passphrase.'})
+                    for t,s in list(SESSIONS.items()):
+                        if s[1]<=now: del SESSIONS[t]
+                    if len(SESSIONS)>=100: return self.send(429,{'error':'Too many active sessions; restart app.'})
+                    token=secrets.token_urlsafe(32); csrf=secrets.token_urlsafe(32); SESSIONS[token]=(csrf,now+8*3600)
+                # Default cookie path is the enclosing /api prefix, including ingress URL.
+                return self.send(200,{'csrf':csrf},headers={'Set-Cookie':f'finance_session={token}; HttpOnly; SameSite=Strict; Max-Age=28800'+('; Secure' if self.headers.get('X-Forwarded-Proto')=='https' else '')})
+            token,csrf=self.session()
+            if not token: return self.send(401,{'error':'Sign in first.'})
+            if method=='POST' and not hmac.compare_digest(self.headers.get('X-Finance-CSRF',''),csrf): return self.send(403,{'error':'Invalid session token.'})
+            if method=='GET':
+                if path=='/api/session': return self.send(200,{'csrf':csrf})
+                if path=='/api/accounts': return self.send(200,LEDGER.accounts())
+                if path=='/api/bank/status':return self.send(200,BANK.view())
+                if path=='/api/system':return self.send(200,{'version':'1.1.0',**LEDGER.backup_status()})
+                if path=='/api/backup/download':
+                    name=parse_qs(urlsplit(self.path).query).get('name',[''])[0]
+                    with LEDGER.open_backup(name) as f:return self.send_file(f,os.fstat(f.fileno()).st_size,'application/octet-stream','finance-'+name)
+                if path=='/api/categories': return self.send(200,CATEGORIES)
+                if path=='/api/ha/status': return self.send(200,BRIDGE.view())
+                if path=='/api/insights': return self.send(200,INSIGHTS.view())
+                if path=='/api/portfolio': return self.send(200,PORTFOLIO.view())
+                if path=='/api/planning': return self.send(200,PLANNING.view())
+                if path=='/api/stats': return self.send(200,LEDGER.stats())
+                if path=='/api/transactions':
+                    q=parse_qs(urlsplit(self.path).query); offset=max(0,int(q.get('offset',['0'])[0]))
+                    get=lambda k:q.get(k,[''])[0]
+                    return self.send(200,LEDGER.transactions(max(1,min(500,int(get('limit') or '500'))),offset,search=get('search'),account=int(get('account')) if get('account') else None,category=get('category'),kind=get('kind')))
+                if path=='/api/export.csv':
+                    # Keep a single consistent read snapshot and spool large exports to disk.
+                    with tempfile.SpooledTemporaryFile(max_size=512*1024,mode='w+b') as binary:
+                        out=io.TextIOWrapper(binary,encoding='utf-8',newline='')
+                        writer=csv.writer(out);writer.writerow(['Date','Account','Amount AUD','Description','Category','Type'])
+                        safe=lambda v: "'"+v if v.startswith(('\t','\r','\n')) or v.lstrip().startswith(('=','+','-','@')) else v
+                        for r in LEDGER.export_rows():
+                            amount=r['amount_minor'];sign='-' if amount<0 else '';a=abs(amount)
+                            writer.writerow([r['posted_date'],safe(r['account']),f'{sign}{a//100}.{a%100:02d}',safe(r['description']),safe(r['category']),r['kind']])
+                        out.flush();out.detach();length=binary.tell();binary.seek(0)
+                        return self.send_file(binary,length,'text/csv; charset=utf-8','finance_transactions.csv')
+            if method=='POST':
+                b=self.body()
+                if path=='/api/logout':
+                    with LOCK: SESSIONS.pop(token,None)
+                    return self.send(200,{'ok':True},headers={'Set-Cookie':'finance_session=; Max-Age=0; HttpOnly; SameSite=Strict'})
+                if path=='/api/accounts': return self.send(200,{'id':LEDGER.create_account(b['label'],b['provider'],b['type'])})
+                if path=='/api/balance':
+                    LEDGER.snapshot(b['account_id'],b['date'],b['amount']); return self.send(200,{'ok':True})
+                if path=='/api/imports/preview': return self.send(200,LEDGER.preview(b['account_id'],b['csv']))
+                if path=='/api/imports/commit': return self.send(200,LEDGER.commit(b['account_id'],b['csv'],b.get('review') is True,b.get('sha256')))
+                if path=='/api/manual':
+                    return self.send(200,{'id':LEDGER.manual(b['account_id'],b['date'],b['amount'],b['description'],b['category'],b['kind'])})
+                if path=='/api/transactions/edit':
+                    LEDGER.edit(b['id'],b['category'],b['kind']); return self.send(200,{'ok':True})
+                if path.startswith('/api/planning/'):
+                    actions={'settings':PLANNING.save_settings,'budget':PLANNING.budget,'goal':PLANNING.goal,'commitment':PLANNING.commitment,'pay':PLANNING.pay,'remove':PLANNING.remove,'pair':PLANNING.pair,'unpair':PLANNING.unpair}
+                    action=actions.get(path.rsplit('/',1)[-1])
+                    if action: action(b); return self.send(200,{'ok':True})
+                if path.startswith('/api/insights/'):
+                    action={'confirm':INSIGHTS.confirm,'ordinary':INSIGHTS.ordinary,'goal':INSIGHTS.goal}.get(path.rsplit('/',1)[-1])
+                    if action: return self.send(200,action(b))
+                if path.startswith('/api/portfolio/'):
+                    action={'holdings':PORTFOLIO.holdings,'quotes':PORTFOLIO.quotes,'activity':PORTFOLIO.activity,'remove':PORTFOLIO.remove_activity}.get(path.rsplit('/',1)[-1])
+                    if action: return self.send(200,action(b))
+                if path=='/api/bank/accounts':return self.send(200,BANK.accounts())
+                if path=='/api/bank/sync':
+                    if not BANK.enabled():raise ValueError('Bank feed is disabled.')
+                    threading.Thread(target=BANK.run_once,daemon=True).start();return self.send(202,{'ok':True})
+                if path=='/api/ha/sync':
+                    threading.Thread(target=BRIDGE.run_once,daemon=True).start(); return self.send(202,{'ok':True})
+                if path=='/api/backup': return self.send(200,{'file':LEDGER.backup()})
+                if path=='/api/system/check':return self.send(200,LEDGER.integrity())
+            return self.send(404,{'error':'Not found.'})
+        except (ValueError,KeyError,TypeError) as e:
+            return self.send(400,{'error':str(e) if isinstance(e,ValueError) else 'Invalid request.'})
+        except (BrokenPipeError,ConnectionResetError,TimeoutError):
+            return
+        except Exception:
+            logging.error('Request failed (details suppressed).')
+            return self.send(500,{'error':'Internal error; check add-on logs.'})
+def backup_loop():
+    last=None
+    while True:
+        today=datetime.now(timezone(timedelta(hours=10))).date().isoformat()
+        if today!=last:
+            try: LEDGER.backup(); last=today
+            except Exception: logging.error('Backup failed.')
+        time.sleep(600)
+if __name__=='__main__':
+    threading.Thread(target=backup_loop,daemon=True).start()
+    threading.Thread(target=BRIDGE.loop,daemon=True).start()
+    if BANK.enabled():threading.Thread(target=BANK.loop,daemon=True).start()
+    print('Finance backend ready; ingress only.' if not DEV else 'Finance backend in local test mode.',flush=True)
+    BoundedServer(('127.0.0.1' if DEV else '0.0.0.0',PORT),Handler).serve_forever()
