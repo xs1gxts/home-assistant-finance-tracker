@@ -23,6 +23,14 @@ class EncryptedStorageTest(unittest.TestCase):
             self.assertFalse(l.path.read_bytes().startswith(b'SQLite format 3'))
             self.assertNotIn(b'Synthetic wages',l.path.read_bytes())
             self.assertEqual(l.stats()['transactions'],1);self.assertTrue(l.integrity()['ok'])
+            # Simulate upgrade of an existing encrypted v1.3.1 ledger.
+            with l.db() as c:
+                c.execute('DROP TABLE bill_overrides');c.execute('DROP TABLE bill_schedules')
+            plan=Planning(l)
+            plan.commitment({'label':'Synthetic recurring bill','kind':'bill','frequency':'weekly','amount':'15','due_date':d})
+            occurrence=next(r for r in plan.view()['commitments'] if r.get('schedule_id'))
+            plan.pay({'id':occurrence['id'],'paid_total':'15'})
+            self.assertNotIn(b'Synthetic recurring bill',l.path.read_bytes())
             self.assertEqual(plan.view()['budgets'][0]['amount_minor'],10000)
             self.assertEqual(port.view()['accounts'][0]['estimate']['positions'][0]['units'],'2.5')
             self.assertEqual(ins.view()['ordinary_weekly_minor'],5000)
@@ -41,6 +49,8 @@ class EncryptedStorageTest(unittest.TestCase):
             restored=Ledger(recovered,password)
             self.assertTrue(restored.integrity()['ok']);self.assertEqual(restored.stats()['transactions'],2)
             self.assertEqual(restored.openfeed_mappings(candidates)['digest2'],second)
+            self.assertEqual(Planning(restored).view()['bill_schedules'][0]['label'],'Synthetic recurring bill')
+            self.assertEqual(Planning(restored).view()['commitments'][0]['status'],'paid')
             with sqlite3.connect(old) as c:self.assertEqual(c.execute('SELECT count(*) FROM transactions').fetchone()[0],1)
     def test_invalid_or_already_migrated(self):
         with tempfile.TemporaryDirectory() as f:
