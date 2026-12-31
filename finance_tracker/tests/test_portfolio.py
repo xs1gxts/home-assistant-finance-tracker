@@ -49,6 +49,48 @@ class PortfolioTest(unittest.TestCase):
         self.a(f'trade-1,{self.d},buy,100,VAS,1.25,3',4)
         r=self.get()['activity'][0];self.assertEqual(r['units'],'1.25');self.assertEqual(r['fee_minor'],300)
         self.assertEqual(self.l.stats()['transactions'],0)
+    def test_current_estimate_fills_missing_without_writing_snapshots(self):
+        self.h('symbol,units\nVAS,2')
+        self.q(f'VAS,{self.d},market_close,50,Example')
+        result=self.plan.view()
+        self.assertIsNone(result['net_worth']['known_net_worth_minor'])
+        v=result['current_valuation']
+        self.assertEqual(v['known_net_worth_minor'],20000)
+        self.assertIsNone(v['net_worth_minor'])
+        self.assertEqual(v['estimate_count'],1)
+        self.assertEqual(v['balances'][3]['display_source'],'estimate')
+        self.assertIn('UniSuper',v['missing_accounts'])
+        self.assertEqual(result['net_worth_history'],[])
+        self.assertIsNone(self.l.accounts()[3]['balance_minor'])
+        self.l.snapshot(4,self.d,'195')
+        v=self.plan.view()['current_valuation']
+        self.assertEqual(v['known_net_worth_minor'],19500)
+        self.assertEqual(v['estimate_count'],0)
+    def test_newer_quote_and_later_activity(self):
+        old=(today()-timedelta(days=2)).isoformat()
+        self.p.holdings({'account_id':4,'date':old,'cash':'10','csv':'symbol,units\nVAS,2','confirmed':True})
+        self.l.snapshot(4,old,'100')
+        self.q(f'VAS,{self.d},market_close,60,Example')
+        v=self.plan.view()['current_valuation']
+        self.assertEqual(v['known_net_worth_minor'],13000)
+        self.assertEqual(v['balances'][3]['display_source'],'estimate')
+        self.assertEqual(self.plan.view()['net_worth']['known_net_worth_minor'],10000)
+        self.a(f'new-trade,{self.d},buy,20,VAS,1,0',4)
+        v=self.plan.view()['current_valuation']
+        self.assertEqual(v['known_net_worth_minor'],10000)
+        self.assertTrue(v['balances'][3]['estimate']['later_activity'])
+    def test_incomplete_quote_stays_unknown(self):
+        self.h()
+        self.q(f'VAS,{self.d},market_close,50,Example')
+        v=self.plan.view()['current_valuation']
+        self.assertIsNone(v['balances'][3]['display_minor'])
+        self.assertEqual(v['estimate_count'],0)
+    def test_stale_and_asof_estimates(self):
+        self.p.holdings({'account_id':4,'date':self.old,'cash':'5','csv':'symbol,units\nVAS,1','confirmed':True})
+        self.q(f'VAS,{self.old},market_close,20,Example\nVAS,{self.d},market_close,30,Example')
+        self.assertEqual(self.plan.view()['current_valuation']['stale_estimates'],1)
+        v=self.plan.view(today()-timedelta(days=9))['current_valuation']
+        self.assertEqual(v['known_net_worth_minor'],2500)
     def test_reopen(self):
         self.h();self.a(f'pay1,{self.d},employer,100,,,0')
         self.p=Portfolio(Ledger(self.l.path));self.assertEqual(len(self.get(5)['activity']),1)

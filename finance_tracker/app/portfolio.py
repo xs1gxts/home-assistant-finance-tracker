@@ -1,9 +1,9 @@
 """Private AUD-only investment records. Estimates never overwrite confirmed balances."""
 import csv, io, re
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 from ledger import day, money
 from planning import today
+from valuation import estimate
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS portfolio_sets(account_id INTEGER REFERENCES accounts(id), as_of TEXT, cash_minor INTEGER NOT NULL, PRIMARY KEY(account_id,as_of));
@@ -117,21 +117,6 @@ class Portfolio:
                 item['balance_change_minor']=history[0]['amount_minor']-history[1]['amount_minor'] if len(history)>1 else None
                 item['activity']=[dict(r) for r in c.execute('SELECT * FROM portfolio_activity WHERE account_id=? ORDER BY as_of DESC,reference LIMIT 200',(i,))]
                 item['fy_totals']=[dict(r) for r in c.execute('SELECT kind,SUM(amount_minor) amount_minor,SUM(fee_minor) fee_minor FROM portfolio_activity WHERE account_id=? AND as_of>=? AND as_of<=? GROUP BY kind',(i,fy.isoformat(),now.isoformat()))]
-                h=c.execute('SELECT * FROM portfolio_sets WHERE account_id=? AND as_of<=? ORDER BY as_of DESC LIMIT 1',(i,now.isoformat())).fetchone()
-                item['estimate']=None
-                if h:
-                    positions=[];total=h['cash_minor'];missing=False;stale=False
-                    for p in c.execute('SELECT symbol,units FROM portfolio_positions WHERE account_id=? AND as_of=? ORDER BY symbol',(i,h['as_of'])):
-                        # Each basis is kept separate. Latest date wins; a market close wins ties.
-                        q=c.execute("SELECT * FROM portfolio_quotes WHERE symbol=? AND as_of<=? ORDER BY as_of DESC,CASE basis WHEN 'market_close' THEN 0 WHEN 'nav' THEN 1 ELSE 2 END LIMIT 1",(p['symbol'],now.isoformat())).fetchone()
-                        v=None;old=False
-                        if q:
-                            v=int((Decimal(p['units'])*Decimal(q['price'])*100).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
-                            if v > 100_000_000_000: v=None; missing=True
-                            else: total+=v
-                            old=q['as_of']<(now-timedelta(days=7)).isoformat();stale|=old
-                        else:missing=True
-                        positions.append({**dict(p),'quote':dict(q) if q else None,'value_minor':v,'stale':old})
-                    item['estimate']={'holdings_date':h['as_of'],'cash_minor':h['cash_minor'],'positions':positions,'value_minor':None if missing or total>100_000_000_000 else total,'stale_prices':stale,'missing_prices':missing}
+                item['estimate']=estimate(c,i,now)
                 result.append(item)
         return {'accounts':result,'financial_year_start':fy.isoformat()}

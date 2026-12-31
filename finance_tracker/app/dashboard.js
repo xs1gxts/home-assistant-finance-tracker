@@ -14,7 +14,16 @@ for(const b of document.querySelectorAll('[data-ledger-category]'))b.addEventLis
 listen('reportsBackup',async()=>{await api('backup',{});message('Local backup created and checked.');if(typeof refreshSystem==='function')await refreshSystem()});
 function barRow(labelText,value,max,cls=''){const d=el('div');d.className='bar-row '+cls;const valueEl=el('strong',money(value));const bar=el('progress');bar.max=Math.max(1,max);bar.value=Math.min(bar.max,Math.abs(value));bar.setAttribute('aria-label',labelText+' '+money(value));d.append(el('span',labelText),valueEl,bar);return d}
 function listRow(title,caption,value,cls=''){const d=el('div');d.className='list-row';const text=el('div');text.append(el('strong',title),el('small',caption));const val=el('span',value);val.className='value '+cls;d.append(text,val);return d}
-function accountCard(a){const d=el('div');d.className='account';d.dataset.provider=a.provider;d.append(el('span',a.label),el('strong',money(a.balance_minor)),el('small',a.as_of?'Confirmed '+a.as_of:'Balance not confirmed'));return d}
+function accountCard(a){const d=el('div');d.className='account';d.dataset.provider=a.provider;
+ if(a.display_source==='estimate'){
+  const e=a.estimate;d.append(el('span',a.label),el('strong',money(a.display_minor)),
+  el('small','Estimated · holdings '+e.holdings_date+(e.oldest_price_date?' · prices '+e.oldest_price_date+(e.latest_price_date!==e.oldest_price_date?' to '+e.latest_price_date:''):'')+(e.stale_prices||e.stale_holdings?' · inputs older than 7 days':'')),
+  el('small',a.as_of?'Confirmed '+money(a.balance_minor)+' on '+a.as_of:'No confirmed balance yet'));
+ }else{
+  d.append(el('span',a.label),el('strong',money(a.balance_minor)),el('small',a.as_of?'Confirmed '+a.as_of:'Balance not confirmed'));
+  if(a.estimate?.later_activity)d.append(el('small','Update holdings and cash after recorded investment activity.'));
+ }
+ return d}
 function categoryAmount(r,names){const matching=r.categories.filter(c=>names.includes(c.category));return matching.length?matching.reduce((s,c)=>s+c.net_minor,0):null}
 function flowChart(p){const report=p[$('overviewPeriod').value];const flow=$('overviewFlow'),breakdown=$('overviewBreakdown');
  if(!report.transaction_count){flow.replaceChildren(planEmpty('No recorded transactions in this period.'));breakdown.replaceChildren(planEmpty('No classified spending yet.'))}
@@ -33,7 +42,7 @@ async function renderDashboard(p){flowChart(p);
  $('vehicleBreakdown').replaceChildren(...[['This pay week',p.weekly],['This month',p.monthly],['Financial year',p.financial_year]].map(([name,r])=>listRow(name,'Fuel '+money(categoryAmount(r,['Fuel']))+' · vehicle '+money(categoryAmount(r,['Vehicle'])),money(categoryAmount(r,['Fuel','Vehicle'])))));
  $('groceryMetrics').replaceChildren(metric('Groceries this pay week',money(categoryAmount(p.weekly,['Groceries'])),'Recorded net expenses'),metric('This month',money(categoryAmount(p.monthly,['Groceries']))),metric('Financial year',money(categoryAmount(p.financial_year,['Groceries']))));
  const gb=p.budgets.filter(b=>b.category==='Groceries');$('groceryBudgets').replaceChildren(...(gb.length?gb.map(b=>{const r=planRow(b.period,b.spent_minor===null?'Choose a fortnight anchor':money(b.spent_minor)+' spent · '+money(b.remaining_minor)+' remaining');if(b.spent_minor!==null){const bar=el('progress');bar.max=b.amount_minor;bar.value=Math.min(bar.max,Math.max(0,b.spent_minor));bar.setAttribute('aria-label','Grocery '+b.period+' budget used');r.append(bar)}return r}):[planEmpty('Create a grocery budget in Budget.')]));
- const investments=p.net_worth.balances.filter(a=>['investment','super'].includes(a.type));$('investmentAccounts').replaceChildren(...(investments.length?investments.map(accountCard):[planEmpty('No investment or super accounts.')]));
+ const investments=p.current_valuation.balances.filter(a=>['investment','super'].includes(a.type));$('investmentAccounts').replaceChildren(...(investments.length?investments.map(accountCard):[planEmpty('No investment or super accounts.')]));
  const [recent,grocery]=await Promise.all([api('transactions?offset=0&limit=5'),api('transactions?category=Groceries&offset=0&limit=5')]);renderRecent('recentTransactions',recent,'Import or record transactions to get started.');renderRecent('groceryRecent',grocery,'No grocery transactions recorded.');drawWorth(p);await refreshBridge();
 }
 

@@ -4,7 +4,7 @@ Upgrade in place from Phase 6. Back up the add-on first, stop it, replace the lo
 ## Confirmed account balances
 1. In Vanguard Personal Investor, view your portfolio/account balance including available platform cash. In UniSuper's member portal, view your actual account balance.
 2. Finance > Accounts > confirm the appropriate account balance and its actual as-of date. Enter the complete account balance, not separate holdings and cash as additional ledger accounts.
-3. Investments & forecasts now shows balance history and change from previous snapshot. Net worth uses these confirmed balance records; never the holdings estimate. No super/investment balance is eligible for safe-to-spend.
+3. Investments & forecasts now shows balance history and change from previous snapshot. Recorded net worth history and HA sensors use these confirmed balance records. In v1.3.1 the current dashboard overview may instead display a clearly labelled estimated net worth or partial subtotal, described below. No super/investment balance is eligible for safe-to-spend.
 
 ## Vanguard holdings
 Use your statement/portfolio, convert the data to the dashboard's documented **normalized CSV** format (not a native Vanguard export parser). Open Investments & forecasts > Record or replace a complete holdings snapshot. Select account, actual date and platform cash AUD. Review the full list; paste or load a prepared CSV, then confirm. A snapshot for a matching account/date replaces the prior full holdings list; a header-only CSV explicitly records no securities. Example data (fictional quantities):
@@ -48,3 +48,24 @@ All records use the same local SQLite DB and daily backup mechanism. Files are r
 
 ## Verification
 39 local Python tests passed, including duplicate reference and rollback, missing/stale prices, exact fractional units, balance reconciliation, persistence, HTML IDs and authenticated HTTP/CSRF checks. JavaScript syntax checked. No live Home Assistant Green deployment or real-provider statement tested.
+
+
+## v1.3.1 — current automatic estimated value (no extra balance entry)
+
+After saving the complete holdings snapshot, platform cash and dated quotes, the
+Investment account card automatically displays an estimated value if no confirmed
+balance exists. If an estimate has newer inputs than a confirmed balance, it may
+be used only if the holdings date is at least as recent as the confirmed balance.
+A same-date or newer confirmed balance takes priority. Estimates and confirmed
+amounts are clearly distinguished; old confirmed amounts are preserved.
+The Overview uses a parallel current net worth estimate; if any account value
+is missing, the displayed value is explicitly labelled a subtotal, not a total.
+Inputs older than seven days are flagged. A recorded investment activity dated
+after the holdings snapshot requires refreshing the holdings and platform cash
+before the estimate is eligible for this overview. If activity was on the same
+date, manually ensure the full snapshot reflects it. Missing quotes never become
+zero. UniSuper still needs its own confirmed snapshot. Estimates are read-only:
+they never create confirmed balances, transactions, safe-to-spend amounts,
+HA net worth sensor readings or historical net worth snapshots.
+No market price fetching has been added; update the dated prices and holdings
+as needed. The valuation is recalculated automatically whenever the view refreshes.

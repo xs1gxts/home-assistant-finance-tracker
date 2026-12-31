@@ -1,3 +1,7 @@
+# v1.3.1 – Automatically show estimated investment values in overview
+
+See [INVESTMENT_SETUP.md](INVESTMENT_SETUP.md). No market feed or credential changes.
+
 # v1.3.0 – Automatic Openfeed banking imports
 
 See [OPENFEED_LIVE.md](OPENFEED_LIVE.md). Explicitly enable only after encrypted storage and account mapping.

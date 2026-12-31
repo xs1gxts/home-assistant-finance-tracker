@@ -7,7 +7,7 @@ async function refreshPortfolio(){
    const area=el('div');area.append(el('h3',a.label));
    const e=a.estimate;
    if(!e){area.append(planEmpty('No holdings snapshot recorded.'));return area}
-   const m=el('div');m.className='metrics';m.append(metric('Estimated value',money(e.value_minor),e.value_minor===null?'Incomplete or out-of-range valuation':e.stale_prices?'Includes price(s) older than 7 days':'Not a confirmed account balance'),metric('Platform cash',money(e.cash_minor),'Holdings and cash recorded '+e.holdings_date));area.append(m);
+   const m=el('div');m.className='metrics';m.append(metric('Estimated value',money(e.value_minor),e.value_minor===null?'Incomplete or out-of-range valuation':e.later_activity?'Update holdings and cash after recorded activity':e.stale_prices||e.stale_holdings?'Inputs older than 7 days · not confirmed':'Not a confirmed account balance'),metric('Platform cash',money(e.cash_minor),'Holdings and cash recorded '+e.holdings_date));area.append(m);
    for(const p of e.positions){const q=p.quote;area.append(planRow(p.symbol+' · '+p.units+' units',q?money(p.value_minor)+' · AUD '+q.price+' per unit · '+q.basis+' · '+q.as_of+' · '+q.source+(p.stale?' · stale price':''):'No price recorded.'))}
    return area;
  }));
