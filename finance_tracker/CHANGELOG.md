@@ -1,3 +1,7 @@
+# 1.2.1
+- Phase 12A: local encrypted RSA signing key and public JWKS for private Openfeed application registration.
+- No Openfeed requests, grant creation, credits or live imports yet. Existing ledger and CSV inbox unchanged.
+
 # 1.2.0
 - Opt-in free CSV inbox for Smart Access and NetBank Saver. New app-specific public configuration mount; private DB unchanged.
 - Account-specific ready files, periodic scanning, conservative overlap checks, review retention, generic optional local notification.

@@ -36,6 +36,7 @@ async function refreshPlanning(){
  if(typeof refreshSystem==='function')await refreshSystem();
  if(typeof refreshBank==='function')await refreshBank();
  if(typeof refreshInbox==='function')await refreshInbox();
+ if(typeof refreshOpenfeed==='function')await refreshOpenfeed();
 }
 form('planningSettings',async(b,f)=>{b.spendable_ids=[...f.querySelectorAll('input[name=spendable]:checked')].map(x=>Number(x.value));b.commitments_reviewed=f.elements.commitments_reviewed.checked;b.coverage_reviewed=f.elements.coverage_reviewed.checked;await api('planning/settings',b);await refresh();message('Planning settings saved.')});
 for(const [id,endpoint] of [['budgetForm','budget'],['goalForm','goal'],['commitmentForm','commitment']])form(id,async(b,f)=>{await api('planning/'+endpoint,b);f.reset();await refresh();message('Saved.')});
