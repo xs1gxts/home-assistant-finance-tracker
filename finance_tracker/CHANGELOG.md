@@ -1,3 +1,9 @@
+# 1.3.0
+
+- Opt-in read-only Openfeed schedule, encrypted grant-bound credential persistence and refresh rotation.
+- Posted AUD transactions, live current balance snapshots, one-to-one account mapping locks, transaction-ID deduplication and cross-source cutover enforcement.
+- Status, manual sync and stop controls, strict validation and atomic batch writes. No automatic credit purchases. First real sync requires local review.
+
 # 1.2.3
 
 - Opt-in SQLCipher ledger encryption, checked migration preserving the original, encrypted daily backups, and separate unlock after restart.

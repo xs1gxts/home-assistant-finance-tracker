@@ -1,5 +1,5 @@
 # Local Home Finance Apps
-Git-ready repository for Home Assistant OS (ARM64/amd64). Finance Tracker v1.2.3 retains the local SQLite ledger, budgets, investment history, Insights, HA sensors and backups. The optional Redbark feed is disabled by default; the core application remains free and no bank password is used.
+Git-ready repository for Home Assistant OS (ARM64/amd64). Finance Tracker v1.3.0 retains the local SQLite ledger, budgets, investment history, Insights, HA sensors and backups. The optional Redbark feed is disabled by default; the core application remains free and no bank password is used.
 
 ## Publish and automatic updates
 1. Create a Git repository on GitHub (or another Git server that the Supervisor can reach). Upload the **contents of this extracted repository root**, including repository.yaml, the finance_tracker directory and optional CI workflow. Keep .gitignore. **Do not upload any account records, backup, token, password, account ID, HA config or real bank export.** This archive contains only source and synthetic tests. If using a public repository, understand that the source is public; do not publicly share it until you have reviewed it. Repository access must be reachable by Supervisor without placing credentials in its URL; private Git authentication needs separate supported infrastructure. Do not publish a repository without your approval.
@@ -9,9 +9,12 @@ Git-ready repository for Home Assistant OS (ARM64/amd64). Finance Tracker v1.2.3
 
 No GitHub repository has been created or published by this package. You must upload it or authorize a separate GitHub action. Updating the ChatGPT Library ZIP does not publish updates to GitHub automatically.
 
+## Openfeed read-only bank sync
+See [OPENFEED_LIVE.md](finance_tracker/OPENFEED_LIVE.md) for opt-in activation, security, pricing and cutover constraints.
+
 ## Openfeed registration preview
 See [encrypted storage and mapping setup](finance_tracker/STORAGE_SETUP.md) for the optional security upgrade.
-See finance_tracker/OPENFEED_SETUP.md. Locally generate an encrypted app signing key and explicitly test banking consent and recent transaction counts. No automatic imports yet. See PRIVACY.md.
+See finance_tracker/OPENFEED_SETUP.md. Locally generate an encrypted app signing key and explicitly test banking consent and recent transaction counts. The connection-test itself remains temporary; automatic imports are separately enabled in v1.3.0. See PRIVACY.md.
 
 ## Free CSV inbox
 See finance_tracker/CSV_INBOX_SETUP.md. Opt-in automatic processing of user-exported NetBank CSV files through the add-on configuration folder; no provider fees.

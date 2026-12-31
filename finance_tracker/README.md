@@ -1,3 +1,7 @@
+# v1.3.0 – Automatic Openfeed banking imports
+
+See [OPENFEED_LIVE.md](OPENFEED_LIVE.md). Explicitly enable only after encrypted storage and account mapping.
+
 # v1.2.3 – Encrypted storage and Openfeed account mapping preparation
 
 See [STORAGE_SETUP.md](STORAGE_SETUP.md). Automatic imports remain disabled.

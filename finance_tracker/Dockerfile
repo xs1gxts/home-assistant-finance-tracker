@@ -5,5 +5,7 @@ RUN pip install --no-cache-dir --only-binary=:all: sqlcipher3==0.7.0
 WORKDIR /app
 COPY app/ /app/
 COPY tests/test_encrypted_storage.py /tmp/test_encrypted_storage.py
+COPY tests/test_openfeed_live.py /tmp/test_openfeed_live.py
 RUN PYTHONPATH=/app python /tmp/test_encrypted_storage.py && rm /tmp/test_encrypted_storage.py
+RUN PYTHONPATH=/app python /tmp/test_openfeed_live.py && rm /tmp/test_openfeed_live.py
 CMD ["python", "server.py"]
