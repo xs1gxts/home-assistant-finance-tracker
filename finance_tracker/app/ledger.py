@@ -72,8 +72,16 @@ def parse_csv(raw):
     return result
 
 class Ledger:
-    def __init__(self,path):
+    def __init__(self,path,passphrase=None):
         self.path=Path(path); self.path.parent.mkdir(parents=True,exist_ok=True); self.backup_lock=threading.Lock()
+        self.db_lock=threading.RLock()
+        self.passphrase=passphrase
+        if passphrase is not None:
+            if not self.path.is_file(): raise ValueError('Encrypted database is missing.')
+            try:
+                with self.db() as c:
+                    if c.execute('PRAGMA user_version').fetchone()[0]!=2:raise ValueError('Invalid encrypted database schema.')
+            except Exception:raise ValueError('Could not unlock the encrypted database.') from None
         with self.db() as c:
             c.execute('PRAGMA journal_mode=WAL')
             version=c.execute('PRAGMA user_version').fetchone()[0]
@@ -83,13 +91,108 @@ class Ledger:
             c.executemany('INSERT OR IGNORE INTO accounts(label,provider,type) VALUES(?,?,?)',ACCOUNTS)
             c.executemany('INSERT OR IGNORE INTO settings VALUES(?,?)',[('timezone','Australia/Brisbane'),('payday','Wednesday'),('income','variable')])
             if version<1: c.execute('PRAGMA user_version=1')
+    @staticmethod
+    def cipher_connection(path,passphrase=None):
+        from sqlcipher3 import dbapi2 as driver
+        c=driver.connect(str(path),timeout=10)
+        try:
+            if passphrase is not None:
+                # SQLCipher PRAGMA does not support bound parameters. Quote as a SQL literal.
+                c.execute("PRAGMA key = '"+passphrase.replace("'","''")+"'")
+                if not c.execute('PRAGMA cipher_version').fetchone():raise RuntimeError('SQLCipher unavailable.')
+                c.execute('PRAGMA temp_store=MEMORY')
+            c.row_factory=driver.Row
+            return c
+        except BaseException:c.close();raise
     @contextmanager
     def db(self):
-        c=sqlite3.connect(self.path,timeout=10); c.row_factory=sqlite3.Row
-        c.execute('PRAGMA foreign_keys=ON'); c.execute('PRAGMA busy_timeout=10000')
-        try:
-            with c: yield c
-        finally: c.close()
+        with self.db_lock:
+            if self.passphrase is None:
+                c=sqlite3.connect(self.path,timeout=10);c.row_factory=sqlite3.Row
+            else:c=self.cipher_connection(self.path,self.passphrase)
+            try:
+                c.execute('PRAGMA foreign_keys=ON'); c.execute('PRAGMA busy_timeout=10000')
+                with c:yield c
+            finally:c.close()
+    @staticmethod
+    def validate_passphrase(value):
+        if not isinstance(value,str) or not 20<=len(value)<=128 or '\x00' in value or not value.strip():
+            raise ValueError('Choose a separate database passphrase of 20–128 characters.')
+        return value
+    @staticmethod
+    def checked_copy(src,dst):
+        src.backup(dst)
+        if dst.execute('PRAGMA integrity_check').fetchone()[0]!='ok' or dst.execute('PRAGMA foreign_key_check').fetchone() is not None:
+            raise RuntimeError('Database copy failed integrity check.')
+    @staticmethod
+    def sync_file(path):
+        with path.open('rb') as f:os.fsync(f.fileno())
+    @staticmethod
+    def sync_directory(path):
+        fd=os.open(path,os.O_RDONLY)
+        try:os.fsync(fd)
+        finally:os.close(fd)
+    def enable_encryption(self,password):
+        password=self.validate_passphrase(password)
+        with self.backup_lock,self.db_lock:
+            if self.passphrase is not None:raise ValueError('Database is already encrypted.')
+            target=self.path.parent/'finance-encrypted.sqlite3'
+            if target.exists():raise ValueError('Existing encrypted database detected. Restart and unlock it.')
+            if not self.path.is_file():raise ValueError('Original ledger missing.')
+            fd,tmp=tempfile.mkstemp(prefix='.encrypted-',suffix='.tmp',dir=target.parent);os.close(fd);temp=Path(tmp)
+            try:
+                src=self.cipher_connection(self.path)
+                try:
+                    # Plain and cipher databases have different page layouts; export
+                    # logical schema and records rather than copying raw pages.
+                    version=src.execute('PRAGMA user_version').fetchone()[0]
+                    if version!=2:raise RuntimeError('Unsupported database version.')
+                    src.execute('ATTACH DATABASE ? AS encrypted KEY ?',(str(temp),password))
+                    src.execute("SELECT sqlcipher_export('encrypted')")
+                    src.execute('PRAGMA encrypted.user_version=2')
+                    src.commit()
+                    src.execute('DETACH DATABASE encrypted')
+                finally:src.close()
+                # Verify the actual encrypted on-disk copy with a fresh connection.
+                with temp.open('rb') as f:
+                    if f.read(16)==b'SQLite format 3\x00':raise RuntimeError('Database copy is not encrypted.')
+                check=self.cipher_connection(temp,password)
+                try:
+                    if check.execute('PRAGMA user_version').fetchone()[0]!=2 or check.execute('PRAGMA integrity_check').fetchone()[0]!='ok':raise RuntimeError('Encrypted copy verification failed.')
+                finally:check.close()
+                self.sync_file(temp);os.replace(temp,target)
+                self.path=target;self.passphrase=password
+                self.sync_directory(target.parent)
+                # A missing encrypted file must not silently reopen an obsolete plaintext ledger.
+                marker=target.parent/'finance-encryption-enabled'
+                with marker.open('wb') as f:
+                    f.write(b'1\n');f.flush();os.fsync(f.fileno())
+                self.sync_directory(target.parent)
+            finally:temp.unlink(missing_ok=True)
+    def backup_folder(self):
+        return self.path.parent/('encrypted-backups' if self.passphrase is not None else 'backups')
+    def openfeed_mappings(self,candidates,selected=None):
+        # This preparation step persists only a digest and the local ledger ID.
+        # No account identifiers, access tokens, balances or transactions are stored.
+        if self.passphrase is None:raise ValueError('Encrypt the ledger in Reports before saving account mappings.')
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            c.execute('CREATE TABLE IF NOT EXISTS openfeed_mappings(provider_digest TEXT PRIMARY KEY,local_id INTEGER NOT NULL UNIQUE REFERENCES accounts(id))')
+            if selected is not None:
+                if not isinstance(selected,dict) or set(selected)!=set(candidates):raise ValueError('Map every displayed CommBank account, or explicitly leave it unmapped.')
+                ids=[v for v in selected.values() if v is not None]
+                if any(type(v) is not int for v in ids) or len(set(ids))!=len(ids):raise ValueError('Choose a distinct local account for each bank account.')
+                for key,id in selected.items():
+                    if id is None:continue
+                    a=self.account(c,id)
+                    if a['provider'].casefold()!='commbank' or a['type']!=candidates[key]['type']:raise ValueError('Choose a matching CommBank account type.')
+                # Replacing a mapping is safe here because there are no live imports.
+                for key in candidates:c.execute('DELETE FROM openfeed_mappings WHERE provider_digest=?',(key,))
+                for key,id in selected.items():
+                    if id is None:continue
+                    if c.execute('SELECT 1 FROM openfeed_mappings WHERE local_id=?',(id,)).fetchone():raise ValueError('Local account is already mapped to another bank account.')
+                    c.execute('INSERT INTO openfeed_mappings VALUES(?,?)',(key,id))
+            return {r[0]:r[1] for r in c.execute('SELECT provider_digest,local_id FROM openfeed_mappings') if r[0] in candidates}
     def account(self,c,id):
         row=c.execute('SELECT * FROM accounts WHERE id=?',(id,)).fetchone()
         if row is None: raise ValueError('Select a valid account.')
@@ -103,7 +206,9 @@ class Ledger:
         if not label or not provider or len(label)>100 or len(provider)>100 or typ not in ('cash','savings','debt','investment','super'): raise ValueError('Invalid account.')
         with self.db() as c:
             try: return c.execute('INSERT INTO accounts(label,provider,type) VALUES(?,?,?)',(label,provider,typ)).lastrowid
-            except sqlite3.IntegrityError: raise ValueError('Account label already exists.')
+            except Exception as e:
+                if type(e).__name__=='IntegrityError':raise ValueError('Account label already exists.') from None
+                raise
     def snapshot(self,id,d,amount):
         d=day(d); a=money(amount)
         if d>datetime.now(timezone(timedelta(hours=10))).date().isoformat(): raise ValueError('Balance date cannot be in the future.')
@@ -197,13 +302,13 @@ class Ledger:
                 FROM transactions t JOIN accounts a ON a.id=t.account_id JOIN categories ca ON ca.id=t.category_id
                 ORDER BY t.posted_date DESC,t.id DESC""")
     def backup_status(self):
-        folder=self.path.parent/'backups'
         with self.backup_lock:
+            folder=self.backup_folder()
             files=[]
             for p in sorted(folder.glob('*.sqlite3'),reverse=True):
                 if not re.fullmatch(r'\d{4}-\d{2}-\d{2}\.sqlite3',p.name) or p.is_symlink() or not p.is_file():continue
                 st=p.stat();files.append({'name':p.name,'bytes':st.st_size,'modified':datetime.fromtimestamp(st.st_mtime,timezone.utc).isoformat()})
-            return {'backups':files,'database_bytes':self.path.stat().st_size,'free_bytes':shutil.disk_usage(self.path.parent).free}
+            return {'backups':files,'database_bytes':self.path.stat().st_size,'free_bytes':shutil.disk_usage(self.path.parent).free,'encrypted':self.passphrase is not None}
     def integrity(self):
         with self.db() as c:
             c.execute('BEGIN')
@@ -213,21 +318,20 @@ class Ledger:
     def open_backup(self,name):
         if not isinstance(name,str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}\.sqlite3',name):raise ValueError('Invalid backup name.')
         with self.backup_lock:
-            path=self.path.parent/'backups'/name
+            path=self.backup_folder()/name
             if not path.is_file() or path.is_symlink():raise ValueError('Backup not found.')
             # Open under the lock; file descriptor stays valid if a later backup replaces the name.
             return path.open('rb')
     def backup(self):
         with self.backup_lock:
-            folder=self.path.parent/'backups';folder.mkdir(exist_ok=True)
+            folder=self.backup_folder();folder.mkdir(exist_ok=True)
             dest=folder/(datetime.now(timezone(timedelta(hours=10))).date().isoformat()+'.sqlite3')
             fd,tmp=tempfile.mkstemp(prefix='.backup-',suffix='.tmp',dir=folder);os.close(fd);temp=Path(tmp)
             try:
                 with self.db() as c:
-                    dst=sqlite3.connect(temp)
+                    dst=sqlite3.connect(temp) if self.passphrase is None else self.cipher_connection(temp,self.passphrase)
                     try:
-                        c.backup(dst)
-                        if dst.execute('PRAGMA integrity_check').fetchone()[0]!='ok' or dst.execute('PRAGMA foreign_key_check').fetchone() is not None:raise RuntimeError('Backup check failed.')
+                        self.checked_copy(c,dst)
                     finally:dst.close()
                 with temp.open('rb') as f:os.fsync(f.fileno())
                 os.replace(temp,dest)

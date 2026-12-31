@@ -1,3 +1,9 @@
+# 1.2.3
+
+- Opt-in SQLCipher ledger encryption, checked migration preserving the original, encrypted daily backups, and separate unlock after restart.
+- Local one-to-one Openfeed account mapping preparation, including multiple Smart Access accounts. No scheduled imports or persistent OAuth credentials yet.
+- ARM64/amd64 SQLCipher wheels; encrypted migration and backup tests in the add-on build.
+
 # 1.2.2
 - Phase 12B: temporary Openfeed consent and read-only account/transaction count test. No persistent bank imports or balance changes yet.
 - Keeps OAuth credentials in backend memory, validates state/issuer and consent grant, supports DPoP nonce retry; no public callback listener.

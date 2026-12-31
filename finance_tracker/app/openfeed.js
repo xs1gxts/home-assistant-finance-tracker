@@ -13,7 +13,7 @@ function renderOpenfeed(s){
  $('openfeedConnectionStatus').textContent=({idle:'Not connected.',authorize:'Waiting for Openfeed sign-in.',consent:'Waiting for banking consent.',connected:'Connected for this local test only.',exchanging:'Exchanging code.'})[s.stage]||'Restart the test.';
  $('openfeedCallbackBox').hidden=!(s.stage==='authorize'||s.stage==='consent');
  $('openfeedTestResults').hidden=s.stage!=='connected';
- if(s.stage!=='connected')$('openfeedPreviewRows').replaceChildren();
+ if(s.stage!=='connected'){$('openfeedPreviewRows').replaceChildren();$('openfeedMapping').hidden=true}
  if(s.url){
   const url=new URL(s.url);
   if(url.protocol!=='https:'||!['auth.openfeed.au','app.openfeed.au'].includes(url.hostname))throw Error('Unexpected Openfeed link.');
@@ -41,9 +41,26 @@ form('openfeedCallbackForm',async(b,f)=>{
  finally{f.reset();b.callback=''}
 });
 listen('openfeedPreview',async()=>{
- $('openfeedPreviewRows').replaceChildren();
- try{const s=await api('openfeed/preview',{});renderOpenfeed(s);planList('openfeedPreviewRows',s.accounts,a=>planRow(a.name,a.masked+' · '+a.provider+' · '+a.recent_count+' transactions in the last 7 days (provider batch data)'),'No CommBank accounts returned. Review your consent.')}
+ $('openfeedPreviewRows').replaceChildren();$('openfeedMapping').hidden=true;
+ try{
+  const s=await api('openfeed/preview',{});renderOpenfeed(s);
+  planList('openfeedPreviewRows',s.accounts,a=>{
+   const row=planRow(a.name,a.masked+' · '+a.provider+' · '+a.recent_count+' transactions in the last 7 days (provider batch data)');
+   if(a.mapping_key){
+    const field=el('label','Local ledger account');const select=el('select');
+    select.dataset.mappingKey=a.mapping_key;
+    options(select,[['','Leave unmapped'],...accounts.filter(x=>x.provider.toLowerCase()==='commbank'&&x.type===a.type).map(x=>[x.id,x.label])],a.local_id??'');
+    field.append(select);row.append(field);$('openfeedMapping').hidden=false;
+   }
+   return row;
+  },'No CommBank accounts returned. Review your consent.');
+ }
  catch(e){await refreshOpenfeed();throw e}
 });
 listen('openfeedDisconnect',async()=>{await api('openfeed/disconnect',{});$('openfeedExternal').removeAttribute('href');renderOpenfeed({stage:'idle'});message('Local connection ended. Revoke consent in Openfeed if desired.')});
 listen('openfeedCheck',refreshOpenfeed);
+
+listen('openfeedSaveMappings',async()=>{
+ const mappings=Object.fromEntries([...$('openfeedPreviewRows').querySelectorAll('[data-mapping-key]')].map(s=>[s.dataset.mappingKey,s.value?Number(s.value):null]));
+ await api('openfeed/map',{mappings});message('Account mappings saved locally. Automatic imports are not enabled yet.');
+});
