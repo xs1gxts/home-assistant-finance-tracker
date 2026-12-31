@@ -1,3 +1,9 @@
+# 1.3.2
+
+- Calendar-anchored recurring commitments, independent due/overdue occurrences, conversion of unpaid one-offs, future schedule revisions, pause/resume and skip.
+- Optional conservative exact matching against imported classified payment records, with manual overrides and ambiguity handling. No financial transactions created.
+- Recurring cost estimates and forecast/reminder integration; StepPay stays manual.
+
 # 1.3.1
 
 - Show the recorded Vanguard holdings estimate in the investment account cards when a confirmed balance is missing, or when a newer valuation uses holdings at least as recent as the confirmed snapshot.

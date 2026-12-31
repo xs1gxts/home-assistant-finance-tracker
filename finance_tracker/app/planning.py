@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3, os, re
 from ledger import money, day
 from valuation import current_estimated_worth
+import recurring_bills
 
 SCHEMA2 = """
 CREATE TABLE IF NOT EXISTS budgets(id INTEGER PRIMARY KEY,category_id INTEGER REFERENCES categories(id),period TEXT NOT NULL CHECK(period IN ('weekly','fortnightly','monthly')),amount_minor INTEGER NOT NULL CHECK(amount_minor>0),UNIQUE(category_id,period));
@@ -54,7 +55,7 @@ def migrate(ledger):
                     if dst.execute('PRAGMA integrity_check').fetchone()[0]!='ok':raise RuntimeError('Migration backup failed.')
                 finally:dst.close()
                 os.replace(tmp,dest)
-        c.executescript(SCHEMA2)
+        c.executescript(SCHEMA2+recurring_bills.SCHEMA)
         c.executemany('INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)',DEFAULTS.items())
         c.execute("INSERT OR IGNORE INTO planning_accounts(account_id,spendable) SELECT id,CASE WHEN type='cash' AND ?<2 THEN 1 ELSE 0 END FROM accounts",(version,))
         c.execute('PRAGMA user_version=2')
@@ -120,7 +121,7 @@ def projected_flows(d, forecast, commitments):
 def due_commitments(c,d):
     rows=[dict(r) for r in c.execute("SELECT *,amount_minor-paid_minor remaining_minor FROM commitments ORDER BY due_date,id")]
     for r in rows:r['overdue']=r['status']=='open' and r['due_date']<iso(d)
-    return rows
+    return sorted(rows+recurring_bills.rows(c,d,rows),key=lambda r:(r['due_date'],str(r['id'])))
 def safe_to_spend(c,d,s,accounts,commitments):
     eligible={r['id'] for r in cash_accounts(c) if r['spendable']}
     selected=[a for a in accounts if a['id'] in eligible]
@@ -180,6 +181,7 @@ class Planning:
         with self.ledger.db() as c:
             c.execute('BEGIN')
             s=settings(c);summary=account_summary(c,d);commit=due_commitments(c,d)
+            schedules,bill_costs=recurring_bills.schedules_view(c,commit)
             b=budgets(c,d,s);goals=[dict(r) for r in c.execute('SELECT * FROM goals ORDER BY id')]
             fy=date(d.year if d.month>=7 else d.year-1,7,1)
             weekly_start=wed(d);monthly_start=d.replace(day=1);history=[]
@@ -191,7 +193,7 @@ class Planning:
             emergency=None if s['essential_monthly_minor']=='' else int(s['essential_monthly_minor'])*int(s['emergency_months'])
             alerts=[{'type':'budget','text':f"{x['category']} · {x['period']} budget {x['status']}"} for x in b if x['status'] in ('warning','over')]
             alerts += [{'type':'bill','text':f"{x['label']} due {x['due_date']}"} for x in commit if x['status']=='open' and x['due_date']<=iso(d+timedelta(days=3))]
-            return {'as_of':iso(d),'settings':{k:s[k] for k in DEFAULTS},'cash_accounts':cash_accounts(c),'net_worth':summary,'current_valuation':current_estimated_worth(c,d,summary),'net_worth_history':list(reversed(history)),'safe_to_spend':safe,'payday':{'weekday':'Wednesday','next':safe['next_payday'],'days':(dt(safe['next_payday'])-d).days,'today':d.weekday()==2},'forecast':pay,'cash_flow_scenarios':projected_flows(d,pay,commit),'budgets':b,'goals':goals,'commitments':commit,'recurring_candidates':recurring(c,d),'transfer_candidates':transfer_candidates(c),'transfer_pairs':[dict(r) for r in c.execute('SELECT p.*,n.description negative_description,q.description positive_description,n.amount_minor,n.posted_date FROM transfer_pairs p JOIN transactions n ON n.id=p.negative_id JOIN transactions q ON q.id=p.positive_id ORDER BY p.id DESC LIMIT 100')],'emergency_target_minor':emergency,'weekly':report(c,weekly_start,d+timedelta(days=1)),'monthly':report(c,monthly_start,d+timedelta(days=1)),'financial_year':report(c,fy,d+timedelta(days=1)),'alerts':alerts}
+            return {'as_of':iso(d),'settings':{k:s[k] for k in DEFAULTS},'cash_accounts':cash_accounts(c),'net_worth':summary,'current_valuation':current_estimated_worth(c,d,summary),'net_worth_history':list(reversed(history)),'safe_to_spend':safe,'payday':{'weekday':'Wednesday','next':safe['next_payday'],'days':(dt(safe['next_payday'])-d).days,'today':d.weekday()==2},'forecast':pay,'cash_flow_scenarios':projected_flows(d,pay,commit),'budgets':b,'goals':goals,'commitments':commit,'bill_schedules':schedules,'bill_costs':bill_costs,'recurring_candidates':recurring(c,d),'transfer_candidates':transfer_candidates(c),'transfer_pairs':[dict(r) for r in c.execute('SELECT p.*,n.description negative_description,q.description positive_description,n.amount_minor,n.posted_date FROM transfer_pairs p JOIN transactions n ON n.id=p.negative_id JOIN transactions q ON q.id=p.positive_id ORDER BY p.id DESC LIMIT 100')],'emergency_target_minor':emergency,'weekly':report(c,weekly_start,d+timedelta(days=1)),'monthly':report(c,monthly_start,d+timedelta(days=1)),'financial_year':report(c,fy,d+timedelta(days=1)),'alerts':alerts}
     def save_settings(self,b,d=None):
         d=d or today();anchor=b.get('fortnight_anchor','')
         if anchor:
@@ -221,20 +223,40 @@ class Planning:
         name=label(b['label']);target=positive(b['target']);saved=nonnegative(b.get('saved',0));target_date=day(b['target_date']) if b.get('target_date') else None
         with self.ledger.db() as c:
             c.execute('INSERT INTO goals(label,target_minor,saved_minor,target_date) VALUES(?,?,?,?) ON CONFLICT(label) DO UPDATE SET target_minor=excluded.target_minor,saved_minor=excluded.saved_minor,target_date=excluded.target_date',(name,target,saved,target_date))
-    def commitment(self,b):
+    def commitment(self,b,d=None):
+        if b.get('frequency','once')!='once':
+            with self.ledger.db() as c:
+                c.execute('BEGIN IMMEDIATE');recurring_bills.save(c,b,d or today())
+            return
+        if b.get('schedule_id') or b.get('convert_id') or b.get('match_account') or b.get('match_description'):raise ValueError('Choose a recurring frequency for a schedule or automatic matching.')
         name=label(b['label']);kind=b['kind'];due=day(b['due_date']);amount=positive(b['amount'])
         if kind not in ('bill','subscription','steppay','other'):raise ValueError('Invalid commitment type.')
         with self.ledger.db() as c:
+            if c.execute("SELECT 1 FROM bill_schedules WHERE label=? COLLATE NOCASE AND state IN ('active','paused')",(name,)).fetchone():raise ValueError('A recurring bill already uses this name.')
             if c.execute("SELECT 1 FROM commitments WHERE label=? AND kind=? AND due_date=? AND amount_minor=? AND status!='cancelled'",(name,kind,due,amount)).fetchone():raise ValueError('This commitment already exists.')
             c.execute('INSERT INTO commitments(label,kind,due_date,amount_minor) VALUES(?,?,?,?)',(name,kind,due,amount));c.execute("UPDATE settings SET value='' WHERE key IN ('commitments_review_date','coverage_review_date')")
-    def pay(self,b):
+    def pay(self,b,d=None):
+        if isinstance(b['id'],str) and b['id'].startswith('r:'):
+            with self.ledger.db() as c:
+                c.execute('BEGIN IMMEDIATE');recurring_bills.override(c,b,d or today(),'pay')
+            return
         paid=nonnegative(b['paid_total'])
         with self.ledger.db() as c:
             r=c.execute('SELECT * FROM commitments WHERE id=?',(b['id'],)).fetchone()
             if not r or r['status']=='cancelled' or paid>r['amount_minor']:raise ValueError('Invalid commitment or total paid.')
             status='paid' if paid==r['amount_minor'] else 'open'
             c.execute('UPDATE commitments SET paid_minor=?,status=? WHERE id=?',(paid,status,b['id']));c.execute("UPDATE settings SET value='' WHERE key IN ('commitments_review_date','coverage_review_date')")
-    def remove(self,b):
+    def schedule(self,b,d=None):
+        with self.ledger.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if b['action']=='reset':recurring_bills.override(c,b,d or today(),'reset')
+            elif b['action'] in ('paused','cancelled'):recurring_bills.close(c,b['id'],b['action'],d or today())
+            else:raise ValueError('Invalid schedule action.')
+    def remove(self,b,d=None):
+        if b['table']=='commitments' and isinstance(b['id'],str) and b['id'].startswith('r:'):
+            with self.ledger.db() as c:
+                c.execute('BEGIN IMMEDIATE');recurring_bills.override(c,b,d or today(),'cancel')
+            return
         table=b['table']
         if table not in ('budgets','goals','commitments'):raise ValueError('Invalid item type.')
         with self.ledger.db() as c:

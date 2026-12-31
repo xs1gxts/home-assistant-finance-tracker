@@ -1,3 +1,9 @@
+# v1.3.2 – Recurring bills and subscriptions
+
+Choose a repeat frequency in Bills & subscriptions (weekly, fortnightly, monthly, quarterly or yearly). Existing bills remain one-off unless converted using Make recurring. Month-end and leap-day schedules keep their original anchor, clamping to the last valid day when necessary. Due and overdue occurrences remain visible independently; the next due date is generated even before previous bills are paid. Edit, pause or cancel future occurrences after today; resume with an explicit next date. Skip or reset individual occurrences without changing the schedule. StepPay remains manual.
+
+Optional auto-match uses a selected cash/savings account, exact bank transaction description (case/whitespace insensitive), exact amount, matching Bills or Subscriptions category and uniquely attributable posted imported expense within two days. Ambiguous matches require review. Payment status is recalculated from the ledger; manual overrides take precedence. Neither schedules nor matching create bank transactions or initiate payments. Recurring equivalents use 52 weeks / 26 fortnights per year and are estimates, not actual spending. Recurring commitments feed current safe-to-spend gating, forecasts and existing opt-in HA reminders. Keep the encrypted ledger unlocked for background reminders.
+
 # v1.3.1 – Automatically show estimated investment values in overview
 
 See [INVESTMENT_SETUP.md](INVESTMENT_SETUP.md). No market feed or credential changes.
