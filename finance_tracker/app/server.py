@@ -22,15 +22,24 @@ PORT=int(os.getenv('FINANCE_PORT','8099')) if DEV else 8099
 OPTIONS=DATA/'options.json'
 CONFIG={} if DEV or not OPTIONS.exists() else json.loads(OPTIONS.read_text())
 PASS=os.getenv('FINANCE_PASSPHRASE','') if DEV else CONFIG.get('dashboard_passphrase','')
-LEDGER=Ledger(DATA/'finance.sqlite3')
-PLANNING=Planning(LEDGER)
-PORTFOLIO=Portfolio(LEDGER)
-INSIGHTS=Insights(LEDGER)
-BANK=BankSync(LEDGER,CONFIG)
-BRIDGE=Bridge(LEDGER,PLANNING,Core(os.getenv("SUPERVISOR_TOKEN","") if not DEV else ""),CONFIG)
-INBOX=Inbox(LEDGER,DATA/'test-inbox' if DEV else Path('/config/finance-inbox'),CONFIG,BRIDGE.core.request)
+ENCRYPTED=DATA/'finance-encrypted.sqlite3'
+ENCRYPTION_ENABLED=ENCRYPTED.exists() or (DATA/'finance-encryption-enabled').exists()
+LEDGER=PLANNING=PORTFOLIO=INSIGHTS=BANK=BRIDGE=INBOX=None
 OPENFEED=OpenfeedSetup(DATA)
 OPENFEED_PREVIEW=OpenfeedPreview(OPENFEED)
+READY=threading.Event()
+def initialize(password=None):
+    global LEDGER,PLANNING,PORTFOLIO,INSIGHTS,BANK,BRIDGE,INBOX
+    ledger=Ledger(ENCRYPTED if ENCRYPTION_ENABLED else DATA/'finance.sqlite3',password)
+    planning=Planning(ledger)
+    portfolio=Portfolio(ledger)
+    insights=Insights(ledger)
+    bank=BankSync(ledger,CONFIG)
+    bridge=Bridge(ledger,planning,Core(os.getenv("SUPERVISOR_TOKEN","") if not DEV else ""),CONFIG)
+    inbox=Inbox(ledger,DATA/'test-inbox' if DEV else Path('/config/finance-inbox'),CONFIG,bridge.core.request)
+    LEDGER,PLANNING,PORTFOLIO,INSIGHTS,BANK,BRIDGE,INBOX=ledger,planning,portfolio,insights,bank,bridge,inbox
+    READY.set()
+if not ENCRYPTION_ENABLED:initialize()
 SESSIONS={}; LOCK=threading.Lock(); FAILURES=[]
 MAX_BODY=2_200_000
 class BoundedServer(ThreadingHTTPServer):
@@ -94,14 +103,19 @@ class Handler(BaseHTTPRequestHandler):
                 filename='index.html' if path in ('/','/index.html') else path[1:]
                 ctype={'index.html':'text/html; charset=utf-8','app.js':'application/javascript','planning.js':'application/javascript','dashboard.js':'application/javascript','portfolio.js':'application/javascript','insights.js':'application/javascript','system.js':'application/javascript','bank.js':'application/javascript','inbox.js':'application/javascript','openfeed.js':'application/javascript','style.css':'text/css'}[filename]
                 return self.send(200,(ROOT/filename).read_bytes(),ctype)
+            if method=='GET' and path=='/api/storage':return self.send(200,{'locked':not READY.is_set()})
             if method=='POST' and path=='/api/login':
-                provided=self.body().get('passphrase','')
+                login=self.body();provided=login.get('passphrase','')
                 with LOCK:
                     now=time.monotonic(); FAILURES[:]=[x for x in FAILURES if x>now-300]
                     if len(FAILURES)>=10: return self.send(429,{'error':'Too many attempts. Wait five minutes.'})
                     if len(PASS)<12: return self.send(503,{'error':'Set a unique dashboard passphrase of at least 12 characters in add-on Configuration, then restart.'})
                     if not isinstance(provided,str) or not hmac.compare_digest(PASS.encode(),provided.encode()):
                         FAILURES.append(now); return self.send(401,{'error':'Incorrect dashboard passphrase.'})
+                    if not READY.is_set():
+                        try:initialize(Ledger.validate_passphrase(login.get('database_passphrase')))
+                        except ValueError:
+                            FAILURES.append(now);return self.send(401,{'error':'Encrypted ledger is locked. Enter the correct separate database passphrase.'})
                     for t,s in list(SESSIONS.items()):
                         if s[1]<=now: del SESSIONS[t]
                     if len(SESSIONS)>=100: return self.send(429,{'error':'Too many active sessions; restart app.'})
@@ -117,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
                 if path=='/api/openfeed/setup':return self.send(200,{**OPENFEED.view(),'connection':OPENFEED_PREVIEW.state(token)})
                 if path=='/api/inbox/status':return self.send(200,INBOX.view())
                 if path=='/api/bank/status':return self.send(200,BANK.view())
-                if path=='/api/system':return self.send(200,{'version':'1.2.2',**LEDGER.backup_status()})
+                if path=='/api/system':return self.send(200,{'version':'1.2.3',**LEDGER.backup_status()})
                 if path=='/api/backup/download':
                     name=parse_qs(urlsplit(self.path).query).get('name',[''])[0]
                     with LEDGER.open_backup(name) as f:return self.send_file(f,os.fstat(f.fileno()).st_size,'application/octet-stream','finance-'+name)
@@ -170,7 +184,8 @@ class Handler(BaseHTTPRequestHandler):
                 if path=='/api/openfeed/start':return self.send(200,OPENFEED_PREVIEW.start(token,b.get('client_id'),b.get('passphrase')))
                 if path=='/api/openfeed/authorize':return self.send(200,OPENFEED_PREVIEW.authorize(token,b.get('callback')))
                 if path=='/api/openfeed/consent':return self.send(200,OPENFEED_PREVIEW.consent(token,b.get('callback')))
-                if path=='/api/openfeed/preview':return self.send(200,OPENFEED_PREVIEW.preview(token))
+                if path=='/api/openfeed/preview':return self.send(200,OPENFEED_PREVIEW.preview(token,LEDGER))
+                if path=='/api/openfeed/map':return self.send(200,OPENFEED_PREVIEW.map_accounts(token,LEDGER,b.get('mappings')))
                 if path=='/api/openfeed/disconnect':
                     OPENFEED_PREVIEW.clear(token);return self.send(200,{'ok':True})
                 if path=='/api/openfeed/key':
@@ -186,6 +201,11 @@ class Handler(BaseHTTPRequestHandler):
                     threading.Thread(target=BANK.run_once,daemon=True).start();return self.send(202,{'ok':True})
                 if path=='/api/ha/sync':
                     threading.Thread(target=BRIDGE.run_once,daemon=True).start(); return self.send(202,{'ok':True})
+                if path=='/api/storage/encrypt':
+                    password=Ledger.validate_passphrase(b.get('passphrase'))
+                    if password==PASS or b.get('confirm')!=password or b.get('acknowledge') is not True:raise ValueError('Confirm a separate database passphrase and acknowledge the recovery instructions.')
+                    LEDGER.enable_encryption(password)
+                    return self.send(200,{'encrypted':True})
                 if path=='/api/backup': return self.send(200,{'file':LEDGER.backup()})
                 if path=='/api/system/check':return self.send(200,LEDGER.integrity())
             return self.send(404,{'error':'Not found.'})
@@ -199,15 +219,18 @@ class Handler(BaseHTTPRequestHandler):
 def backup_loop():
     last=None
     while True:
-        today=datetime.now(timezone(timedelta(hours=10))).date().isoformat()
+        today=(datetime.now(timezone(timedelta(hours=10))).date().isoformat(),LEDGER.passphrase is not None)
         if today!=last:
             try: LEDGER.backup(); last=today
             except Exception: logging.error('Backup failed.')
         time.sleep(600)
-if __name__=='__main__':
+def workers():
+    READY.wait()
     threading.Thread(target=backup_loop,daemon=True).start()
     threading.Thread(target=BRIDGE.loop,daemon=True).start()
     if INBOX.enabled():threading.Thread(target=INBOX.loop,daemon=True).start()
     if BANK.enabled():threading.Thread(target=BANK.loop,daemon=True).start()
+if __name__=='__main__':
+    threading.Thread(target=workers,daemon=True).start()
     print('Finance backend ready; ingress only.' if not DEV else 'Finance backend in local test mode.',flush=True)
     BoundedServer(('127.0.0.1' if DEV else '0.0.0.0',PORT),Handler).serve_forever()

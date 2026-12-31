@@ -28,4 +28,5 @@ $('importForm').addEventListener('change',()=>{pending=null;$('preview').hidden=
 listen('commit',async()=>{if(!pending)return;$('commit').disabled=true;try{const r=await api('imports/commit',{...pending,review:$('review').checked});pending=null;$('preview').hidden=true;$('importForm').reset();offset=0;await refresh();message(r.inserted+' imported; '+r.skipped+' skipped.')}finally{$('commit').disabled=!pending}});
 listen('backup',async()=>{await api('backup',{});message('Local backup created and checked.');if(typeof refreshSystem==='function')await refreshSystem()});
 listen('prev',async()=>{offset=Math.max(0,offset-PAGE_SIZE);await ledger()});listen('next',async()=>{offset+=PAGE_SIZE;await ledger()});
+api('storage').then(r=>{$('databaseUnlock').hidden=!r.locked;$('loginForm').elements.database_passphrase.required=r.locked}).catch(e=>message(e.message));
 api('session').then(async r=>{setSession(r.csrf);await refresh()}).catch(e=>{if(csrf)message(e.message)});

@@ -220,12 +220,12 @@ class OpenfeedPreview:
             u=urlsplit(url);b=urlsplit(base)
             if (u.scheme,u.netloc,u.path)!=(b.scheme,b.netloc,b.path) or u.fragment:raise FeedError('Unexpected pagination address.')
         raise FeedError('Openfeed page limit exceeded.')
-    def preview(self,owner):
+    def preview(self,owner,ledger=None):
         with self.lock:
             c=self._get(owner,'connected')
             if not c.get('grant'):raise FeedError('No active disclosure consent.')
             rows=self.pages(c,'/v1/banking/accounts',{'limit':100})
-            out=[]
+            out=[];candidates={}
             # No balances, transaction descriptions or identifiers leave this diagnostic.
             for a in rows:
                 if not isinstance(a,dict):raise FeedError('Invalid account record.')
@@ -238,5 +238,27 @@ class OpenfeedPreview:
                 end=datetime.now(timezone(timedelta(hours=10))).date();start=end-timedelta(days=6)
                 tx=self.pages(c,'/v1/banking/accounts/'+aid+'/transactions',{'oldestDate':start.isoformat(),'newestDate':end.isoformat(),'limit':100})
                 if any(not isinstance(t,dict) or t.get('accountId')!=aid for t in tx):raise FeedError('Transaction account mismatch.')
-                out.append({'name':name,'provider':bank[:100],'masked':('•••• '+str(a.get('maskedNumber') or '')[-4:]) if a.get('maskedNumber') else '', 'recent_count':len(tx)})
+                label=(str(a.get('productName') or '')+' '+name).casefold().replace(' ','')
+                typ='debt' if 'steppay' in label else 'savings' if 'netbanksaver' in label else 'cash' if 'smartaccess' in label else None
+                digest=hashlib.sha256(('openfeed:'+aid).encode()).hexdigest()
+                if digest in candidates:raise FeedError('Repeated account identifier.')
+                item={'name':name,'provider':bank[:100],'masked':('•••• '+str(a.get('maskedNumber') or '')[-4:]) if a.get('maskedNumber') else '', 'recent_count':len(tx)}
+                if typ and ledger is not None and ledger.passphrase is not None:
+                    candidates[digest]={'type':typ}
+                    item.update(mapping_key=digest,type=typ)
+                out.append(item)
+            c['mapping_candidates']=candidates
+            if candidates:
+                mapped=ledger.openfeed_mappings(candidates)
+                for item in out:
+                    if item.get('mapping_key'):item['local_id']=mapped.get(item['mapping_key'])
             return {'stage':'connected','accounts':out,'other_accounts':len(rows)-len(out)}
+    def map_accounts(self,owner,ledger,selected):
+        with self.lock:
+            c=self._get(owner,'connected')
+            candidates=c.get('mapping_candidates')
+            if not candidates:raise FeedError('Check the linked accounts after encrypting your database first.')
+            if not isinstance(selected,dict):raise FeedError('Select local accounts first.')
+            ledger.openfeed_mappings(candidates,selected)
+            return {'ok':True}
+

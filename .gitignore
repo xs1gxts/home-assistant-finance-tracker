@@ -18,3 +18,7 @@ data/
 *.key
 openfeed-registration/
 .openfeed-*/
+
+encrypted-backups/
+finance-encryption-enabled
+.encrypted-*.tmp
