@@ -1,3 +1,7 @@
+# v1.2.2 – Openfeed temporary connection test
+
+See OPENFEED_SETUP.md. Test OAuth and permitted CommBank accounts without adding ledger rows. No token or unlocked key is persisted; no scheduled bank requests.
+
 # v1.2.1 – Openfeed registration preparation
 
 See OPENFEED_SETUP.md. Generate an encrypted signing key locally and register its public JWKS. This release does not contact Openfeed or activate automatic imports.

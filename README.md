@@ -1,5 +1,5 @@
 # Local Home Finance Apps
-Git-ready repository for Home Assistant OS (ARM64/amd64). Finance Tracker v1.2.1 retains the local SQLite ledger, budgets, investment history, Insights, HA sensors and backups. The optional Redbark feed is disabled by default; the core application remains free and no bank password is used.
+Git-ready repository for Home Assistant OS (ARM64/amd64). Finance Tracker v1.2.2 retains the local SQLite ledger, budgets, investment history, Insights, HA sensors and backups. The optional Redbark feed is disabled by default; the core application remains free and no bank password is used.
 
 ## Publish and automatic updates
 1. Create a Git repository on GitHub (or another Git server that the Supervisor can reach). Upload the **contents of this extracted repository root**, including repository.yaml, the finance_tracker directory and optional CI workflow. Keep .gitignore. **Do not upload any account records, backup, token, password, account ID, HA config or real bank export.** This archive contains only source and synthetic tests. If using a public repository, understand that the source is public; do not publicly share it until you have reviewed it. Repository access must be reachable by Supervisor without placing credentials in its URL; private Git authentication needs separate supported infrastructure. Do not publish a repository without your approval.
@@ -10,7 +10,7 @@ Git-ready repository for Home Assistant OS (ARM64/amd64). Finance Tracker v1.2.1
 No GitHub repository has been created or published by this package. You must upload it or authorize a separate GitHub action. Updating the ChatGPT Library ZIP does not publish updates to GitHub automatically.
 
 ## Openfeed registration preview
-See finance_tracker/OPENFEED_SETUP.md. Locally generate an encrypted app signing key; no bank API calls or automatic imports until consent integration is complete.
+See finance_tracker/OPENFEED_SETUP.md. Locally generate an encrypted app signing key and explicitly test banking consent and recent transaction counts. No automatic imports yet. See PRIVACY.md.
 
 ## Free CSV inbox
 See finance_tracker/CSV_INBOX_SETUP.md. Opt-in automatic processing of user-exported NetBank CSV files through the add-on configuration folder; no provider fees.
