@@ -186,7 +186,12 @@ class Ledger:
                     if id is None:continue
                     a=self.account(c,id)
                     if a['provider'].casefold()!='commbank' or a['type']!=candidates[key]['type']:raise ValueError('Choose a matching CommBank account type.')
-                # Replacing a mapping is safe here because there are no live imports.
+                if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='openfeed_windows'").fetchone():
+                    frozen={r[0]:r[1] for r in c.execute('SELECT provider_digest,local_id FROM openfeed_windows')}
+                    if frozen:
+                        if {k:v for k,v in selected.items() if v is not None}!=frozen:raise ValueError('Previously activated account mappings are locked to protect import history.')
+                        return frozen
+                # Replacing a mapping is safe before the first live import.
                 for key in candidates:c.execute('DELETE FROM openfeed_mappings WHERE provider_digest=?',(key,))
                 for key,id in selected.items():
                     if id is None:continue
@@ -259,6 +264,7 @@ class Ledger:
             c.execute('INSERT INTO imports(account_id,sha256,imported_at,inserted,skipped) VALUES(?,?,?,?,?)',(id,digest,stamp(),n,len(rows)-n))
             return {'inserted':n,'skipped':len(rows)-n}
     def _insert(self,c,id,d,a,desc,cat,kind,b=None,sig=None,source='manual'):
+        if source!='openfeed' and c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='openfeed_windows'").fetchone() and c.execute('SELECT 1 FROM openfeed_windows WHERE local_id=? AND cutover<=?',(id,d)).fetchone():raise ValueError('Date belongs to the Openfeed import window; do not import CSV or manual transactions there.')
         if source!='redbark' and c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bank_bindings'").fetchone() and c.execute('SELECT 1 FROM bank_bindings WHERE local_id=? AND cutover<=? AND last_read>=?',(id,d,d)).fetchone():raise ValueError('Date overlaps a bank feed window; reconcile before importing manual history.')
         category=c.execute('SELECT id FROM categories WHERE name=?',(cat,)).fetchone()
         if not category: raise ValueError('Invalid category.')

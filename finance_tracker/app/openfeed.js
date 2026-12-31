@@ -10,7 +10,7 @@ function showOpenfeed(s){
 }
 function renderOpenfeed(s){
  openfeedStep=s.stage;
- $('openfeedConnectionStatus').textContent=({idle:'Not connected.',authorize:'Waiting for Openfeed sign-in.',consent:'Waiting for banking consent.',connected:'Connected for this local test only.',exchanging:'Exchanging code.'})[s.stage]||'Restart the test.';
+ $('openfeedConnectionStatus').textContent=({idle:'Not connected.',authorize:'Waiting for Openfeed sign-in.',consent:'Waiting for banking consent.',connected:'Connected for this setup session only.',exchanging:'Exchanging code.'})[s.stage]||'Restart the test.';
  $('openfeedCallbackBox').hidden=!(s.stage==='authorize'||s.stage==='consent');
  $('openfeedTestResults').hidden=s.stage!=='connected';
  if(s.stage!=='connected'){$('openfeedPreviewRows').replaceChildren();$('openfeedMapping').hidden=true}
@@ -25,7 +25,7 @@ function renderOpenfeed(s){
   if(!s.url&&!$('openfeedExternal').hasAttribute('href'))$('openfeedCallbackInstructions').textContent+=' If you lost the link, start a new connection test.';
  }
 }
-async function refreshOpenfeed(){showOpenfeed(await api('openfeed/setup'))}
+async function refreshOpenfeed(){showOpenfeed(await api('openfeed/setup'));await refreshLive()}
 form('openfeedKeyForm',async(b,f)=>{
  try{showOpenfeed(await api('openfeed/key',b));message('Public registration key ready.')}
  finally{f.reset();b.passphrase=''}
@@ -62,5 +62,20 @@ listen('openfeedCheck',refreshOpenfeed);
 
 listen('openfeedSaveMappings',async()=>{
  const mappings=Object.fromEntries([...$('openfeedPreviewRows').querySelectorAll('[data-mapping-key]')].map(s=>[s.dataset.mappingKey,s.value?Number(s.value):null]));
- await api('openfeed/map',{mappings});message('Account mappings saved locally. Automatic imports are not enabled yet.');
+ await api('openfeed/map',{mappings});message('Account mappings saved locally. Set the import start date and enable sync when ready.');
 });
+
+async function refreshLive(){
+ const s=await api('openfeed/live');
+ $('openfeedLiveStatus').textContent=(s.enabled?'Enabled · ':'Disabled · ')+s.result+(s.last_success?' Last successful sync: '+new Date(s.last_success).toLocaleString('en-AU',{timeZone:'Australia/Brisbane'}):'');
+ $('openfeedSyncNow').disabled=!s.enabled||s.running;
+ $('openfeedStop').disabled=(!s.enabled&&!s.last_attempt)||s.running;
+ planList('openfeedLiveAccounts',s.accounts||[],a=>planRow(a.label,'Import from '+a.cutover+(a.last_read?' · requested through '+a.last_read:'')),'No automatic account bindings.');
+}
+form('openfeedEnable',async(b,f)=>{
+ await api('openfeed/enable',{start:b.start,acknowledge:b.acknowledge==='on'});
+ f.reset();renderOpenfeed({stage:'idle'});await refreshLive();message('Automatic sync enabled. Refresh status after the first import.');
+});
+listen('openfeedSyncNow',async()=>{await api('openfeed/sync',{});message('Sync requested (at least one minute between attempts).');await refreshLive()});
+listen('openfeedStop',async()=>{await api('openfeed/stop',{});await refreshLive();message('Sync stopped locally. Revoke the provider grant in Openfeed.')});
+listen('openfeedRefreshLive',async()=>{await refreshLive();await refresh()});

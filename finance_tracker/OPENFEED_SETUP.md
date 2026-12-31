@@ -83,3 +83,5 @@ alternative. Do not use a third-party callback service.
 Next stage: after real-account verification, implement explicit account
 mapping, conservative date cutover, deduplication and persistent imports.
 No scheduled bank requests are enabled in v1.2.2 or v1.2.3. See STORAGE_SETUP.md for the opt-in encryption and mapping preparation in v1.2.3.
+
+For opt-in automatic sync in v1.3.0 see [OPENFEED_LIVE.md](OPENFEED_LIVE.md). The connection test remains temporary until you explicitly enable the scheduler.
