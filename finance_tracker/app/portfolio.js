@@ -16,7 +16,17 @@ async function refreshPortfolio(){
    const area=el('div');area.append(el('h3',a.label));
    const m=el('div');m.className='metrics';m.append(metric('Confirmed balance',money(a.history[0]?.amount_minor),a.history[0]?.as_of||'No balance recorded'),metric('Change since previous snapshot',money(a.balance_change_minor),'Balance change, not investment return'));area.append(m);
    const d=el('details');d.append(el('summary','Balance history · '+a.history.length+' recorded dates'));
-   d.append(...a.history.map(h=>planRow(h.as_of,money(h.amount_minor))));area.append(d);return area;
+   d.append(...a.history.map(h=>planRow(h.as_of,money(h.amount_minor))));area.append(d);
+   if(a.type==='investment'){
+     const history=a.estimated_history||[],latest=history[0];
+     const caption=h=>h.reason||('Holdings '+h.holdings_date+' · cash '+money(h.cash_minor)+(h.oldest_price_date?' · prices '+h.oldest_price_date+(h.latest_price_date!==h.oldest_price_date?' to '+h.latest_price_date:''):' · cash only')+(h.stale_holdings?' · holdings older than 7 days':'')+' · indicative');
+     area.append(el('h4','Calculated investment snapshots'));
+     if(latest)area.append(metric('Latest calculated snapshot',money(latest.amount_minor),latest.as_of+' · '+caption(latest)));
+     const calc=el('details');calc.append(el('summary','Calculated history · '+history.length+' input dates'));
+     calc.append(...(history.length?history.map(h=>planRow(h.as_of+' · '+money(h.amount_minor),caption(h))):[planEmpty('Record holdings and dated prices to calculate snapshots.')]));
+     area.append(calc,el('p','Calculated automatically from holdings, cash and prices recorded on or before each date. Corrections to dated inputs recalculate history. These estimates never replace your confirmed statement balances.'));
+   }
+   return area;
  }));
  $('portfolioActivity').replaceChildren(...rows.map(a=>{
    const area=el('div');area.append(el('h3',a.label),el('p','Recorded financial year activity since '+data.financial_year_start+' · may be incomplete.'));

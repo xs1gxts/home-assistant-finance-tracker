@@ -21,7 +21,10 @@ function accountCard(a){const d=el('div');d.className='account';d.dataset.provid
   el('small',a.as_of?'Confirmed '+money(a.balance_minor)+' on '+a.as_of:'No confirmed balance yet'));
  }else{
   d.append(el('span',a.label),el('strong',money(a.balance_minor)),el('small',a.as_of?'Confirmed '+a.as_of:'Balance not confirmed'));
-  if(a.estimate?.later_activity)d.append(el('small','Update holdings and cash after recorded investment activity.'));
+  const e=a.estimate;
+  if(e?.later_activity)d.append(el('small','Update holdings and cash after recorded investment activity.'));
+  else if(e&&e.value_minor!==null)d.append(el('small','Calculated estimate '+money(e.value_minor)+' · inputs through '+e.latest_input_date+(e.stale_prices||e.stale_holdings?' · inputs older than 7 days':'')));
+
  }
  return d}
 function categoryAmount(r,names){const matching=r.categories.filter(c=>names.includes(c.category));return matching.length?matching.reduce((s,c)=>s+c.net_minor,0):null}

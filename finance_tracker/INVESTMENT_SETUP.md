@@ -73,3 +73,6 @@ as needed. The valuation is recalculated automatically whenever the view refresh
 
 ## v1.3.4 — optional daily provider prices
 The opt-in personal EODHD closing-price feed is documented in [QUOTE_FEED_SETUP.md](QUOTE_FEED_SETUP.md). Earlier sections describe manual import only. No live holdings, cash or transaction access to Vanguard is added.
+
+## v1.3.5 — calculated investment snapshot history
+Under Investments & forecasts → UniSuper & Vanguard account history, every recorded holdings date and relevant quote date (latest 100 distinct input dates) automatically has a separately labelled calculated snapshot, using only holdings, platform cash and prices dated on or before that day. No repeated weekend/holiday placeholder rows, no valuations before holdings, and no fabricated zero for missing prices. Incomplete, stale-price or post-activity rows show an explicit gap. Older holdings are flagged; keep them updated after trading, distributions, transfers and other cash changes. Editing earlier dated records recalculates the history; it is not an independent verified account statement. Current Accounts and Investments cards can display the latest estimate separately from actual confirmed balances. Same-date confirmed balances retain priority for net worth. No changes to bank imports, manually confirmed snapshots, historical net worth or safe-to-spend.

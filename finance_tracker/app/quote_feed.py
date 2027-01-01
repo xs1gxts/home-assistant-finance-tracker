@@ -33,7 +33,7 @@ def request_json(path,params):
     url='https://eodhd.com/api/'+path+'?'+urlencode(params)
     try:
         opener=build_opener(ProxyHandler({}),NoRedirect())
-        with opener.open(Request(url,headers={'Accept':'application/json','User-Agent':'Finance-Tracker/1.3.4'}),timeout=7) as r:
+        with opener.open(Request(url,headers={'Accept':'application/json','User-Agent':'Finance-Tracker/1.3.5'}),timeout=7) as r:
             if r.status!=200 or r.headers.get_content_type()!='application/json':
                 raise QuoteError('Unexpected market data response.')
             raw=r.read(256001)

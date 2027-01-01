@@ -25,11 +25,13 @@ function useCandidate(r){const b=el('button','Use in form');b.addEventListener('
 function planRemove(table,id){return planButton(table==='commitments'?'Cancel':'Remove',async()=>{if(confirm('Remove this item?'))await api('planning/remove',{table,id})})}
 function dollarInput(cents){return cents===''?'':String(Number(cents)/100)}
 async function refreshPlanning(){
- const p=await api('planning');currentPlan=p;const s=p.settings,n=p.net_worth,st=p.safe_to_spend,f=p.forecast,v=p.current_valuation;
- const worthMetric=v.estimate_count?metric(v.missing_accounts.length?'Estimated net worth subtotal':'Estimated net worth',money(v.known_net_worth_minor),(v.missing_accounts.length?v.missing_accounts.length+' missing · ':'')+v.estimate_count+' estimated account'+(v.estimate_count===1?'':'s')+(v.stale_estimates?' · stale inputs':'')+' · confirmed subtotal '+money(n.known_net_worth_minor)):metric('Net worth',money(n.net_worth_minor),n.missing_accounts.length?'Known subtotal: '+money(n.known_net_worth_minor)+' · '+n.missing_accounts.length+' missing':'Oldest balance: '+(n.oldest_as_of||'Unknown'));
+ const p=await api('planning');currentPlan=p;const s=p.settings,f=p.forecast,v=p.current_valuation;
+ if(typeof accountCard==='function'){const cards=$('accounts').children;for(let n=0;n<accounts.length;n++){const a=accounts[n],vRow=v.balances.find(x=>x.id===a.id);if(a.type==='investment'&&vRow&&cards[n])cards[n].replaceWith(accountCard(vRow))}}
+ const groups=p.overview_partitions;
+ const partitionMetric=(label,g,description)=>metric(label+(g.missing&&g.amount_minor!==null?' subtotal':''),money(g.amount_minor),!g.accounts?'No matching account':(g.amount_minor===null?'No balance recorded':(g.estimated?'Estimated · ':'Confirmed · ')+description+(g.oldest_date?' · '+g.oldest_date+(g.latest_date!==g.oldest_date?' to '+g.latest_date:''):'')+(g.stale?' · stale inputs':''))+(g.missing?' · '+g.missing+' missing':''));
+ $('wealthMetrics').replaceChildren(partitionMetric('Bank net worth',groups.bank,'bank cash and savings less debts'),partitionMetric('Vanguard',groups.vanguard,'recorded investment value'),partitionMetric('UniSuper',groups.unisuper,'super balance'));
  $('planDate').textContent='Brisbane · '+p.as_of;
- $('planningMetrics').replaceChildren(worthMetric,metric('Safe to spend',money(st.estimate_minor),st.estimate_minor!==null?'Estimate · next payday '+st.next_payday:'Complete setup to calculate'),metric('Next Wednesday',p.payday.today?'Payday today':p.payday.days+' days',p.payday.next+' · next cycle'),metric('Emergency fund target',money(p.emergency_target_minor),'Based on your essential expenses'));
- $('safeReasons').textContent=st.reasons.length?st.reasons.join(' '):'Eligible cash '+money(st.eligible_cash_minor)+' less commitments '+money(st.unpaid_commitments_minor)+', essentials '+money(st.essentials_minor)+', buffer '+money(st.buffer_minor)+', reserved '+money(st.reserved_cash_minor)+'. No future pay included.';
+ $('planningMetrics').replaceChildren(metric('Next Wednesday',p.payday.today?'Payday today':p.payday.days+' days',p.payday.next+' · next cycle'),metric('Emergency fund target',money(p.emergency_target_minor),'Based on your essential expenses'));
  $('planAlerts').replaceChildren(...p.alerts.map(a=>{const d=el('div',a.text);d.className='plan-alert';return d}));
  const form=$('planningSettings'), e=form.elements;
  e.fortnight_anchor.value=s.fortnight_anchor; e.budget_warn_pct.value=s.budget_warn_pct;e.emergency_months.value=s.emergency_months;

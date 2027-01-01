@@ -3,7 +3,7 @@ import csv, io, re
 from decimal import Decimal, InvalidOperation
 from ledger import day, money
 from planning import today
-from valuation import estimate
+from valuation import estimate, estimated_history
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS portfolio_sets(account_id INTEGER REFERENCES accounts(id), as_of TEXT, cash_minor INTEGER NOT NULL, PRIMARY KEY(account_id,as_of));
@@ -118,5 +118,6 @@ class Portfolio:
                 item['activity']=[dict(r) for r in c.execute('SELECT * FROM portfolio_activity WHERE account_id=? ORDER BY as_of DESC,reference LIMIT 200',(i,))]
                 item['fy_totals']=[dict(r) for r in c.execute('SELECT kind,SUM(amount_minor) amount_minor,SUM(fee_minor) fee_minor FROM portfolio_activity WHERE account_id=? AND as_of>=? AND as_of<=? GROUP BY kind',(i,fy.isoformat(),now.isoformat()))]
                 item['estimate']=estimate(c,i,now)
+                item['estimated_history']=estimated_history(c,i,now) if a['type']=='investment' else []
                 result.append(item)
         return {'accounts':result,'financial_year_start':fy.isoformat()}

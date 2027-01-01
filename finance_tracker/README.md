@@ -1,3 +1,7 @@
+# v1.3.5 – Separate financial overview and calculated investment history
+
+Overview now separates bank net worth, Vanguard and UniSuper. The bank figure excludes investment, super and manually tracked cash; debt is subtracted. Missing account balances are labelled as incomplete. Vanguard's indicative closing-price estimate is distinct from confirmed balances. Safe to spend is no longer displayed on Overview; backend planning continues unchanged. Calculated investment snapshots are reconstructed from dated recorded holdings, cash and prices without rewriting confirmed history.
+
 # v1.3.4 – Optional automatic ASX prices
 
 See [QUOTE_FEED_SETUP.md](QUOTE_FEED_SETUP.md). Opt-in encrypted EODHD key, exact AUD ASX ticker test, weekday evening quote estimates, daily request cap; confirmed balances and banking are unchanged.

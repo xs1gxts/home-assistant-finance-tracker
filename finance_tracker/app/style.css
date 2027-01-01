@@ -26,3 +26,9 @@ textarea:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
  .nav-item,button,.button{min-height:42px}
  .login-shell{margin:4vh auto}
 }
+
+/* Separate bank, Vanguard and UniSuper from planning reminders. */
+.wealth-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+.wealth-metrics>.metric:first-child{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
+.planning-overview-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:620px){.wealth-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.wealth-metrics>.metric:first-child{grid-column:1/-1}.planning-overview-metrics{gap:9px}}

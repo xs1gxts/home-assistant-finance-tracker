@@ -1,3 +1,9 @@
+# 1.3.5
+- Separate Overview cards for bank net worth (bank cash/savings minus debts, excluding manually tracked cash), Vanguard indicative or confirmed value and UniSuper confirmed balance. Remove the Safe to spend Overview box and explanation; underlying planning logic remains intact.
+- Automatically calculate a separate, dated Vanguard investment snapshot history using recorded holdings, recorded platform cash and dated prices.
+- Show the calculated estimate on Accounts and Investments, including when a same-date confirmed balance takes precedence. Missing or stale quotes and later recorded activity leave explicit history gaps.
+- Confirmed balances, historical net worth, bank feeds, and available cash remain unchanged.
+
 # 1.3.4
 - Optional EODHD closing-price feed for one verified recorded ASX ticker.
 - Local encrypted key storage, explicit preview/enable, daily capped requests and source/date labels.

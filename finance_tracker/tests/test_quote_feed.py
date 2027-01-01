@@ -66,6 +66,10 @@ class QuoteEncryptedTest(unittest.TestCase):
         self.feed.sync();self.assertEqual(len(self.calls),3)
         self.feed.sync();self.assertEqual(len(self.calls),3)
         self.assertEqual(self.port.view()['accounts'][0]['estimate']['value_minor'],28000)
+        h=self.port.view()['accounts'][0]['estimated_history']
+        self.assertEqual(h[0]['amount_minor'],28000)
+        self.assertEqual(h[0]['as_of'],'2026-12-30')
+        self.assertEqual(len(h),1) # no duplicate or pre-holdings dates
         self.assertEqual(self.ledger.accounts()[3]['balance_minor'],20000)
         self.assertEqual(self.ledger.stats()['transactions'],1)
         self.assertEqual(self.port.view()['accounts'][0]['history'][0]['as_of'],'2026-12-30')
