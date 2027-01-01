@@ -1,3 +1,7 @@
+# v1.3.4 – Optional automatic ASX prices
+
+See [QUOTE_FEED_SETUP.md](QUOTE_FEED_SETUP.md). Opt-in encrypted EODHD key, exact AUD ASX ticker test, weekday evening quote estimates, daily request cap; confirmed balances and banking are unchanged.
+
 # v1.3.3 – Flexible recurring payment matching
 
 Choose Exact match (default), Contains or Starts with when configuring a recurring bill. Partial matches are literal, case/whitespace insensitive, and require at least six letters or digits of a distinctive merchant phrase. All existing rules stay exact. Exact amount, account, category, imported posted-expense status, two-day window and one-to-one uniqueness checks remain. Use Edit matching to revise only the matching rule without rescheduling due dates; existing automatic matches for that schedule are recalculated and manual overrides remain unchanged. Review any changed matches and re-confirm planning coverage.

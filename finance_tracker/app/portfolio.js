@@ -1,6 +1,7 @@
 'use strict';
 async function refreshPortfolio(){
  const data=await api('portfolio'), rows=data.accounts;
+ try{await refreshQuoteFeed()}catch(e){$('quoteFeedStatus').textContent='Quote feed status unavailable.'}
  options($('investmentSelect'),rows.filter(a=>a.type==='investment').map(a=>[a.id,a.label]),$('investmentSelect').value);
  options($('activitySelect'),rows.map(a=>[a.id,a.label]),$('activitySelect').value);
  $('portfolioEstimates').replaceChildren(...rows.filter(a=>a.type==='investment').map(a=>{
@@ -43,3 +44,37 @@ for(const f of document.querySelectorAll('[data-portfolio-file]')){
    }catch(e){message(e.message)}finally{f.value=''}
  });
 }
+
+
+async function refreshQuoteFeed(){
+ const s=await api('quote-feed/status');
+ $('quoteFeedStatus').textContent=(s.enabled?'Enabled · ':'Disabled · ')+s.result+(s.ticker?' · '+s.ticker:'')+(s.last_success?' · latest provider quote '+s.last_success:'')+(s.last_attempt?' · last scheduled check '+s.last_attempt:'')+(s.encrypted?' · '+s.calls_today+'/'+s.request_cap+' app requests today (UTC)':'');
+ const selected=$('quoteFeedSymbol').value;
+ options($('quoteFeedSymbol'),s.symbols.map(x=>[x,x]),selected);
+ $('quoteFeedTest').hidden=s.enabled||!s.encrypted||!s.symbols.length;
+ $('quoteFeedStop').disabled=!s.enabled||s.running;
+ if(s.enabled)$('quoteFeedPreview').hidden=true;
+}
+form('quoteFeedTest',async(b,f)=>{
+ $('quoteFeedPreview').hidden=true;$('quoteFeedPreviewDetails').replaceChildren();
+ try{
+  const result=await api('quote-feed/test',b);
+  $('quoteFeedPreviewDetails').textContent=result.instrument+' · '+result.ticker+' · '+result.currency+' '+result.price+' on '+result.date+' · '+result.source;
+  $('quoteFeedEnable').elements.acknowledge.checked=false;
+  $('quoteFeedPreview').hidden=false;
+  message('Quote verified. Review the instrument before enabling scheduled updates.');
+ }finally{f.elements.api_key.value='';await refreshQuoteFeed()}
+});
+form('quoteFeedEnable',async(b,f)=>{
+ await api('quote-feed/enable',{acknowledge:f.elements.acknowledge.checked});
+ $('quoteFeedPreview').hidden=true;$('quoteFeedPreviewDetails').replaceChildren();
+ await refresh();message('Daily quote updates enabled. This is not a brokerage connection.');
+});
+$('quoteFeedDiscard').addEventListener('click',async()=>{
+ try{await api('quote-feed/discard',{});$('quoteFeedPreview').hidden=true;$('quoteFeedPreviewDetails').replaceChildren()}catch(e){message(e.message)}
+});
+$('quoteFeedRefresh').addEventListener('click',async()=>{try{await refresh()}catch(e){message(e.message)}});
+$('quoteFeedStop').addEventListener('click',async()=>{
+ if(!confirm('Stop the quote feed and clear its stored key? Existing price history will remain.'))return;
+ try{await api('quote-feed/stop',{});await refresh();message('Quote updates stopped.')}catch(e){message(e.message)}
+});

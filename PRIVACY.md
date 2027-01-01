@@ -33,3 +33,6 @@ The operator may withdraw Openfeed disclosure consent in the Openfeed dashboard 
 For a self-hosted installation, contact the person administering that installation to request access, correction or removal of information, or to report a privacy or security concern. For general project questions, use the [project repository](https://github.com/xs1gxts/home-assistant-finance-tracker); do not include financial records, account identifiers, private keys, tokens or other sensitive information in public issues. For concerns about Openfeed's handling of information, follow the contact and complaint process in its privacy policy. General Australian privacy information is available from the [Office of the Australian Information Commissioner](https://www.oaic.gov.au/privacy).
 
 This policy is not a claim of regulatory certification.
+
+## Optional EODHD market-data feed (v1.3.4)
+Disabled by default; explicitly test the selected ASX ticker and confirm before enable. Sends only your EODHD key and selected public ticker to the fixed HTTPS API (not any broker password, account ID, cash, units, ledger or private attachment). Stores the key only within the encrypted ledger and new encrypted backups. Stop clears the key from current state; older backups may retain it. Provider estimates are not confirmed balance snapshots. Never publish keys or data.

@@ -8,4 +8,6 @@ COPY tests/test_encrypted_storage.py /tmp/test_encrypted_storage.py
 COPY tests/test_openfeed_live.py /tmp/test_openfeed_live.py
 RUN PYTHONPATH=/app python /tmp/test_encrypted_storage.py && rm /tmp/test_encrypted_storage.py
 RUN PYTHONPATH=/app python /tmp/test_openfeed_live.py && rm /tmp/test_openfeed_live.py
+COPY tests/test_quote_feed.py /tmp/test_quote_feed.py
+RUN PYTHONPATH=/app python /tmp/test_quote_feed.py && rm /tmp/test_quote_feed.py
 CMD ["python", "server.py"]

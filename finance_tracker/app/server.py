@@ -14,6 +14,7 @@ from inbox import Inbox
 from openfeed_setup import OpenfeedSetup
 from openfeed_auth import OpenfeedPreview
 from openfeed_live import OpenfeedLive
+from quote_feed import QuoteFeed
 
 os.umask(0o077)
 ROOT=Path(__file__).parent
@@ -25,12 +26,12 @@ CONFIG={} if DEV or not OPTIONS.exists() else json.loads(OPTIONS.read_text())
 PASS=os.getenv('FINANCE_PASSPHRASE','') if DEV else CONFIG.get('dashboard_passphrase','')
 ENCRYPTED=DATA/'finance-encrypted.sqlite3'
 ENCRYPTION_ENABLED=ENCRYPTED.exists() or (DATA/'finance-encryption-enabled').exists()
-LEDGER=PLANNING=PORTFOLIO=INSIGHTS=BANK=BRIDGE=INBOX=LIVE=None
+LEDGER=PLANNING=PORTFOLIO=INSIGHTS=BANK=BRIDGE=INBOX=LIVE=QUOTES=None
 OPENFEED=OpenfeedSetup(DATA)
 OPENFEED_PREVIEW=OpenfeedPreview(OPENFEED)
 READY=threading.Event()
 def initialize(password=None):
-    global LEDGER,PLANNING,PORTFOLIO,INSIGHTS,BANK,BRIDGE,INBOX,LIVE
+    global LEDGER,PLANNING,PORTFOLIO,INSIGHTS,BANK,BRIDGE,INBOX,LIVE,QUOTES
     ledger=Ledger(ENCRYPTED if ENCRYPTION_ENABLED else DATA/'finance.sqlite3',password)
     planning=Planning(ledger)
     portfolio=Portfolio(ledger)
@@ -40,6 +41,7 @@ def initialize(password=None):
     inbox=Inbox(ledger,DATA/'test-inbox' if DEV else Path('/config/finance-inbox'),CONFIG,bridge.core.request)
     LEDGER,PLANNING,PORTFOLIO,INSIGHTS,BANK,BRIDGE,INBOX=ledger,planning,portfolio,insights,bank,bridge,inbox
     LIVE=OpenfeedLive(ledger,OPENFEED,CONFIG)
+    QUOTES=QuoteFeed(ledger)
     READY.set()
 if not ENCRYPTION_ENABLED:initialize()
 SESSIONS={}; LOCK=threading.Lock(); FAILURES=[]
@@ -134,7 +136,7 @@ class Handler(BaseHTTPRequestHandler):
                 if path=='/api/openfeed/setup':return self.send(200,{**OPENFEED.view(),'connection':OPENFEED_PREVIEW.state(token)})
                 if path=='/api/inbox/status':return self.send(200,INBOX.view())
                 if path=='/api/bank/status':return self.send(200,BANK.view())
-                if path=='/api/system':return self.send(200,{'version':'1.3.3',**LEDGER.backup_status()})
+                if path=='/api/system':return self.send(200,{'version':'1.3.4',**LEDGER.backup_status()})
                 if path=='/api/backup/download':
                     name=parse_qs(urlsplit(self.path).query).get('name',[''])[0]
                     with LEDGER.open_backup(name) as f:return self.send_file(f,os.fstat(f.fileno()).st_size,'application/octet-stream','finance-'+name)
@@ -142,6 +144,7 @@ class Handler(BaseHTTPRequestHandler):
                 if path=='/api/ha/status': return self.send(200,BRIDGE.view())
                 if path=='/api/insights': return self.send(200,INSIGHTS.view())
                 if path=='/api/portfolio': return self.send(200,PORTFOLIO.view())
+                if path=='/api/quote-feed/status':return self.send(200,QUOTES.status())
                 if path=='/api/planning': return self.send(200,PLANNING.view())
                 if path=='/api/stats': return self.send(200,LEDGER.stats())
                 if path=='/api/transactions':
@@ -164,6 +167,7 @@ class Handler(BaseHTTPRequestHandler):
                 if path=='/api/logout':
                     with LOCK: SESSIONS.pop(token,None)
                     OPENFEED_PREVIEW.clear(token)
+                    QUOTES.clear_preview(token)
                     return self.send(200,{'ok':True},headers={'Set-Cookie':'finance_session=; Max-Age=0; HttpOnly; SameSite=Strict'})
                 if path=='/api/accounts': return self.send(200,{'id':LEDGER.create_account(b['label'],b['provider'],b['type'])})
                 if path=='/api/balance':
@@ -184,6 +188,11 @@ class Handler(BaseHTTPRequestHandler):
                 if path.startswith('/api/portfolio/'):
                     action={'holdings':PORTFOLIO.holdings,'quotes':PORTFOLIO.quotes,'activity':PORTFOLIO.activity,'remove':PORTFOLIO.remove_activity}.get(path.rsplit('/',1)[-1])
                     if action: return self.send(200,action(b))
+                if path=='/api/quote-feed/test':return self.send(200,QUOTES.test(token,b))
+                if path=='/api/quote-feed/enable':return self.send(200,QUOTES.enable(token,b))
+                if path=='/api/quote-feed/stop':return self.send(200,QUOTES.stop())
+                if path=='/api/quote-feed/discard':
+                    QUOTES.clear_preview(token);return self.send(200,{'ok':True})
                 if path=='/api/openfeed/start':
                     if LIVE.status()['enabled']:raise ValueError('Stop the automatic sync before reconnecting.')
                     return self.send(200,OPENFEED_PREVIEW.start(token,b.get('client_id'),b.get('passphrase')))
@@ -238,6 +247,7 @@ def workers():
     READY.wait()
     threading.Thread(target=backup_loop,daemon=True).start()
     threading.Thread(target=LIVE.loop,daemon=True).start()
+    threading.Thread(target=QUOTES.loop,daemon=True).start()
     threading.Thread(target=BRIDGE.loop,daemon=True).start()
     if INBOX.enabled():threading.Thread(target=INBOX.loop,daemon=True).start()
     if BANK.enabled():threading.Thread(target=BANK.loop,daemon=True).start()

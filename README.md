@@ -1,5 +1,5 @@
 # Local Home Finance Apps
-Git-ready repository for Home Assistant OS (ARM64/amd64). Finance Tracker v1.3.3 retains the local SQLite ledger, budgets, investment history, Insights, HA sensors and backups. The optional Redbark feed is disabled by default; the core application remains free and no bank password is used.
+Git-ready repository for Home Assistant OS (ARM64/amd64). Finance Tracker v1.3.4 retains the local SQLite ledger, budgets, investment history, Insights, HA sensors and backups. The optional Redbark feed is disabled by default; the core application remains free and no bank password is used.
 
 ## Publish and automatic updates
 1. Create a Git repository on GitHub (or another Git server that the Supervisor can reach). Upload the **contents of this extracted repository root**, including repository.yaml, the finance_tracker directory and optional CI workflow. Keep .gitignore. **Do not upload any account records, backup, token, password, account ID, HA config or real bank export.** This archive contains only source and synthetic tests. If using a public repository, understand that the source is public; do not publicly share it until you have reviewed it. Repository access must be reachable by Supervisor without placing credentials in its URL; private Git authentication needs separate supported infrastructure. Do not publish a repository without your approval.
@@ -24,3 +24,6 @@ See finance_tracker/BANK_FEED_SETUP.md. The Redbark adapter supports a read-only
 
 ## Local testing
 Run python -m unittest discover -s finance_tracker/tests -v, followed by JS syntax checks. Do not include financial data in tests or logs.
+
+## Optional daily ASX quote estimates
+See [QUOTE_FEED_SETUP.md](finance_tracker/QUOTE_FEED_SETUP.md). No brokerage credentials or direct portfolio data feed. The EODHD key is configured locally in the encrypted ledger, not repository or HA options.

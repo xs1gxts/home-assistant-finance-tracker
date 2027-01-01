@@ -69,3 +69,7 @@ they never create confirmed balances, transactions, safe-to-spend amounts,
 HA net worth sensor readings or historical net worth snapshots.
 No market price fetching has been added; update the dated prices and holdings
 as needed. The valuation is recalculated automatically whenever the view refreshes.
+
+
+## v1.3.4 — optional daily provider prices
+The opt-in personal EODHD closing-price feed is documented in [QUOTE_FEED_SETUP.md](QUOTE_FEED_SETUP.md). Earlier sections describe manual import only. No live holdings, cash or transaction access to Vanguard is added.

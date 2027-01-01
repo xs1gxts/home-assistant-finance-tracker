@@ -1,3 +1,8 @@
+# 1.3.4
+- Optional EODHD closing-price feed for one verified recorded ASX ticker.
+- Local encrypted key storage, explicit preview/enable, daily capped requests and source/date labels.
+- Estimates remain separate from confirmed account snapshots; no changes to Openfeed or ledger transactions.
+
 # 1.3.3
 
 - Exact, Contains, and Starts with literal matching for recurring bill descriptions; existing settings remain exact.
