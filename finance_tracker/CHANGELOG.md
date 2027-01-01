@@ -1,3 +1,9 @@
+# 1.3.3
+
+- Exact, Contains, and Starts with literal matching for recurring bill descriptions; existing settings remain exact.
+- Edit matching independently of due dates, with explicit confirmation of recalculated payment matches. Existing manual overrides preserved.
+- Original account, amount, category, posted-import, date-window and ambiguity protections remain.
+
 # 1.3.2
 
 - Calendar-anchored recurring commitments, independent due/overdue occurrences, conversion of unpaid one-offs, future schedule revisions, pause/resume and skip.

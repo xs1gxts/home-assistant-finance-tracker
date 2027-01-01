@@ -30,6 +30,13 @@ class EncryptedStorageTest(unittest.TestCase):
             plan.commitment({'label':'Synthetic recurring bill','kind':'bill','frequency':'weekly','amount':'15','due_date':d})
             occurrence=next(r for r in plan.view()['commitments'] if r.get('schedule_id'))
             plan.pay({'id':occurrence['id'],'paid_total':'15'})
+            # Upgrade the v1.3.2 schedule schema without decrypting the ledger.
+            with l.db() as c:c.execute('ALTER TABLE bill_schedules DROP COLUMN match_mode')
+            plan=Planning(l)
+            schedule=plan.view()['bill_schedules'][0]
+            self.assertEqual(schedule['match_mode'],'exact')
+            plan.schedule({'action':'matching','id':schedule['id'],'match_account':1,'match_description':'synthetic merchant','match_mode':'contains','acknowledge':True})
+            self.assertEqual(plan.view()['commitments'][0]['status'],'paid')
             self.assertNotIn(b'Synthetic recurring bill',l.path.read_bytes())
             self.assertEqual(plan.view()['budgets'][0]['amount_minor'],10000)
             self.assertEqual(port.view()['accounts'][0]['estimate']['positions'][0]['units'],'2.5')
@@ -50,6 +57,7 @@ class EncryptedStorageTest(unittest.TestCase):
             self.assertTrue(restored.integrity()['ok']);self.assertEqual(restored.stats()['transactions'],2)
             self.assertEqual(restored.openfeed_mappings(candidates)['digest2'],second)
             self.assertEqual(Planning(restored).view()['bill_schedules'][0]['label'],'Synthetic recurring bill')
+            self.assertEqual(Planning(restored).view()['bill_schedules'][0]['match_mode'],'contains')
             self.assertEqual(Planning(restored).view()['commitments'][0]['status'],'paid')
             with sqlite3.connect(old) as c:self.assertEqual(c.execute('SELECT count(*) FROM transactions').fetchone()[0],1)
     def test_invalid_or_already_migrated(self):

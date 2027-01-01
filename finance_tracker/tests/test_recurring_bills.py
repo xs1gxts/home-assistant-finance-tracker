@@ -105,6 +105,75 @@ class RecurringBillTests(unittest.TestCase):
         self.tx()
         self.assertEqual(self.occurrences()[0]['status'],'paid')
         with self.assertRaises(ValueError):self.p.schedule({'action':'paused','id':str(self.view()['bill_schedules'][0]['id'])},D)
+    def test_partial_description_and_safety_checks(self):
+        self.add(match_account='1',match_description='  SAMPLE   MERCHANT ',match_mode='contains')
+        for kwargs in [
+            {'description':'SAMPLE MERCHANT extra','account':2},
+            {'description':'SAMPLE MERCHANT extra','amount':-1999},
+            {'description':'SAMPLE MERCHANT extra','category':'Shopping'},
+            {'description':'SAMPLE MERCHANT extra','source':'manual'},
+            {'description':'SAMPLE MERCHANT extra','kind':'review'},
+            {'description':'SAMPLE MERCHANT extra','day':'2026-12-28'},
+            {'description':'Different merchant'},
+        ]:self.tx(**kwargs)
+        self.assertEqual(self.occurrences()[0]['status'],'open')
+        tx=self.tx(description='CARD PAYMENT Sample Merchant Value date 30/12/2026')
+        self.assertEqual(self.occurrences()[0]['matched_transaction_id'],tx)
+        self.tx(description='Sample Merchant Value date 31/12/2026')
+        self.assertTrue(self.occurrences()[0]['match_ambiguous'])
+        self.assertEqual(self.occurrences()[0]['status'],'open')
+    def test_starts_with_exact_and_contains_literal(self):
+        self.add(match_account=1,match_description='sample merchant',match_mode='starts_with')
+        self.tx(description='CARD Sample merchant 123')
+        self.assertEqual(self.occurrences()[0]['status'],'open')
+        tid=self.tx(description=' SAMPLE MERCHANT 456')
+        self.assertEqual(self.occurrences()[0]['matched_transaction_id'],tid)
+        self.add(label='Literal',match_account=1,match_description='merchant.*',match_mode='contains')
+        self.assertFalse(next(r for r in self.occurrences() if r['label']=='Literal')['matched_transaction_id'])
+    def test_overlap_across_match_modes(self):
+        self.add(match_account=1,match_description='sample merchant',match_mode='contains')
+        self.add(label='Another',match_account=1,match_description='CARD sample merchant',match_mode='starts_with')
+        self.tx(description='CARD sample merchant 123')
+        initial=[r for r in self.occurrences() if r['due_date']==D.isoformat()]
+        self.assertTrue(all(r['status']=='open' and r['match_ambiguous'] for r in initial))
+        self.p.pay({'id':initial[0]['id'],'paid_total':'20'},D)
+        self.assertEqual(next(r for r in self.occurrences() if r['label']=='Another')['status'],'open')
+    def test_matching_edit_keeps_dates_overrides_and_invalidates(self):
+        self.add(match_account=1,match_description='sample merchant')
+        s=self.view()['bill_schedules'][0];before=self.occurrences();self.tx(description='sample merchant 123')
+        self.p.pay({'id':before[1]['id'],'paid_total':'10'},D)
+        data={'action':'matching','id':s['id'],'match_account':1,'match_description':'sample merchant','match_mode':'starts_with'}
+        with self.assertRaises(ValueError):self.p.schedule(data,D)
+        self.assertEqual(self.occurrences()[0]['status'],'open')
+        self.p.save_settings({'commitments_reviewed':True,'coverage_reviewed':True},D)
+        self.p.schedule(dict(data,acknowledge=True),D)
+        after=self.occurrences()
+        self.assertEqual([r['id'] for r in before],[r['id'] for r in after])
+        self.assertEqual(after[0]['status'],'paid')
+        self.assertEqual(after[1]['paid_minor'],1000)
+        self.assertTrue(after[1]['manual_override'])
+        self.assertEqual(self.view()['settings']['commitments_review_date'],'')
+        self.assertEqual(self.view()['bill_schedules'][0]['match_mode'],'starts_with')
+    def test_legacy_match_mode_migration(self):
+        self.add(match_account=1,match_description='sample merchant')
+        sid=self.view()['bill_schedules'][0]['id']
+        row=self.occurrences()[0];self.p.pay({'id':row['id'],'paid_total':'5'},D)
+        # Recreate the prior schema without the new column.
+        with self.ledger.db() as c:c.execute('ALTER TABLE bill_schedules DROP COLUMN match_mode')
+        p=Planning(self.ledger);view=p.view(D)
+        self.assertEqual(view['bill_schedules'][0]['id'],sid)
+        self.assertEqual(view['bill_schedules'][0]['match_mode'],'exact')
+        self.assertEqual(view['commitments'][0]['paid_minor'],500)
+        self.tx(day='2027-01-07',description='sample merchant with date')
+        self.assertEqual(self.occurrences(date(2027,1,7))[1]['status'],'open')
+        self.tx(day='2027-01-07',description='sample merchant')
+        self.assertEqual(self.occurrences(date(2027,1,7))[1]['status'],'paid')
+        self.assertEqual(Planning(self.ledger).view(D)['bill_schedules'][0]['match_mode'],'exact')
+    def test_partial_validation(self):
+        for mode,desc in [('contains','ab'),('starts_with','--123'),('regex','some merchant')]:
+            with self.assertRaises(ValueError):self.add(match_account=1,match_description=desc,match_mode=mode)
+        self.add(match_account=1,match_description='ab',match_mode='exact')
+        self.assertEqual(self.view()['bill_schedules'][0]['match_mode'],'exact')
     def test_invalid_and_annual(self):
         with self.assertRaises(ValueError):self.add(kind='steppay')
         with self.assertRaises(ValueError):self.add(match_account='3',match_description='Gym')

@@ -76,7 +76,7 @@ class HTTPTest(unittest.TestCase):
                 status,body=request('api/backup',{},csrf);self.assertEqual(status,200)
                 name=json.loads(body)['file'];self.assertEqual(request('api/backup/download?name=../finance.sqlite3')[0],400)
                 status,body=request('api/backup/download?name='+name);self.assertEqual(status,200);self.assertTrue(body.startswith(b'SQLite format 3'))
-                self.assertEqual(json.loads(request('api/system')[1])['version'],'1.3.2')
+                self.assertEqual(json.loads(request('api/system')[1])['version'],'1.3.3')
                 self.assertEqual(request('api/manual',{'account_id':1,'date':'2026-12-30','amount':'2','description':'=1+1','category':'Other','kind':'income'},csrf)[0],200)
                 self.assertIn(b"'=1+1",request('api/export.csv')[1])
                 self.assertEqual(request('api/insights/ordinary',{'weekly':'70'})[0],403)
