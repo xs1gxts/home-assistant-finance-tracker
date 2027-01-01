@@ -1,3 +1,7 @@
+# v1.3.3 – Flexible recurring payment matching
+
+Choose Exact match (default), Contains or Starts with when configuring a recurring bill. Partial matches are literal, case/whitespace insensitive, and require at least six letters or digits of a distinctive merchant phrase. All existing rules stay exact. Exact amount, account, category, imported posted-expense status, two-day window and one-to-one uniqueness checks remain. Use Edit matching to revise only the matching rule without rescheduling due dates; existing automatic matches for that schedule are recalculated and manual overrides remain unchanged. Review any changed matches and re-confirm planning coverage.
+
 # v1.3.2 – Recurring bills and subscriptions
 
 Choose a repeat frequency in Bills & subscriptions (weekly, fortnightly, monthly, quarterly or yearly). Existing bills remain one-off unless converted using Make recurring. Month-end and leap-day schedules keep their original anchor, clamping to the last valid day when necessary. Due and overdue occurrences remain visible independently; the next due date is generated even before previous bills are paid. Edit, pause or cancel future occurrences after today; resume with an explicit next date. Skip or reset individual occurrences without changing the schedule. StepPay remains manual.

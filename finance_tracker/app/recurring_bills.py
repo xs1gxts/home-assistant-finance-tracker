@@ -1,6 +1,6 @@
 """Calendar-based bill schedules and read-only matching to imported posted expenses.
 
-Occurrences are derived from immutable schedule revisions; only explicit overrides
+Occurrences are derived from calendar schedule revisions; only explicit overrides
 are stored. No synthetic bank transactions or balance changes are ever made.
 """
 from calendar import monthrange
@@ -9,11 +9,15 @@ from datetime import date, timedelta
 from ledger import day, money
 
 FREQUENCIES = {'weekly': 52, 'fortnightly': 26, 'monthly': 12, 'quarterly': 4, 'yearly': 1}
+MATCH_MODES = ('exact','contains','starts_with')
+MODE_COLUMN = "match_mode TEXT NOT NULL DEFAULT 'exact' CHECK(match_mode IN ('exact','contains','starts_with'))"
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS bill_schedules(
  id INTEGER PRIMARY KEY, label TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('bill','subscription','other')),
  anchor TEXT NOT NULL, frequency TEXT NOT NULL CHECK(frequency IN ('weekly','fortnightly','monthly','quarterly','yearly')),
  amount_minor INTEGER NOT NULL CHECK(amount_minor>0), match_account INTEGER REFERENCES accounts(id), match_description TEXT NOT NULL DEFAULT '',
+ match_mode TEXT NOT NULL DEFAULT 'exact' CHECK(match_mode IN ('exact','contains','starts_with')),
  state TEXT NOT NULL DEFAULT 'active' CHECK(state IN ('active','paused','cancelled','replaced')), end_exclusive TEXT);
 CREATE TABLE IF NOT EXISTS bill_overrides(
  schedule_id INTEGER NOT NULL REFERENCES bill_schedules(id), due_date TEXT NOT NULL,
@@ -22,6 +26,33 @@ CREATE TABLE IF NOT EXISTS bill_overrides(
 """
 def normal(text):
     return ' '.join(text.casefold().split())
+
+def migrate(c):
+    # Additive migration; existing rules stay exact without rewriting any bills.
+    if 'match_mode' not in {r['name'] for r in c.execute('PRAGMA table_info(bill_schedules)')}:
+        c.execute('ALTER TABLE bill_schedules ADD COLUMN '+MODE_COLUMN)
+
+def matches(description, pattern, mode):
+    if not pattern:return False
+    if mode=='exact':return description==pattern
+    if mode=='contains':return pattern in description
+    if mode=='starts_with':return description.startswith(pattern)
+    return False
+
+def matching_fields(c,b,kind):
+    account=b.get('match_account') or None
+    desc=normal(str(b.get('match_description') or ''))
+    mode=b.get('match_mode','exact')
+    if mode not in MATCH_MODES:raise ValueError('Choose a valid description matching method.')
+    if bool(account)!=bool(desc) or len(desc)>1000:raise ValueError('Choose a payment account and enter a bank description, or leave both blank.')
+    if account:
+        if kind=='other':raise ValueError('Auto-match is only for bills and subscriptions.')
+        account=int(account)
+        if not c.execute("SELECT 1 FROM accounts WHERE id=? AND type IN ('cash','savings')",(account,)).fetchone():
+            raise ValueError('Choose a cash or savings payment account.')
+        if mode!='exact' and sum(ch.isalnum() for ch in desc)<6:
+            raise ValueError('Use at least six letters or digits of a distinctive merchant description for partial matching.')
+    return account,desc,mode if account else 'exact'
 
 def occurrence(anchor, frequency, n):
     if frequency in ('weekly', 'fortnightly'):
@@ -59,7 +90,7 @@ def rows(c,d,one_offs):
             result.append(r)
             if s['match_account'] and due<=d+timedelta(days=2):
                 matchable.append((s,r,due))
-    # Only exact, opted-in, uniquely attributable imported expense matches.
+    # Only opted-in, uniquely attributable imported expense matches.
     # Include overridden/cancelled rows as blockers, so a transaction cannot
     # silently migrate to a different occurrence when the user overrides it.
     candidates=defaultdict(list); reverse=defaultdict(list)
@@ -70,16 +101,18 @@ def rows(c,d,one_offs):
             FROM transactions t JOIN categories ca ON ca.id=t.category_id
             WHERE t.source IN ('openfeed','netbank_csv','redbark') AND t.kind='expense'
             AND t.posted_date BETWEEN ? AND ? AND ca.name IN ('Bills','Subscriptions')""",(first.isoformat(),d.isoformat())):
-            tx_by_key[(t['account_id'],-t['amount_minor'],normal(t['description']),t['category'])].append(dict(t))
+            tx_by_key[(t['account_id'],-t['amount_minor'],t['category'])].append(dict(t,normalized_description=normal(t['description'])))
         for s,r,due in matchable:
             category='Subscriptions' if s['kind']=='subscription' else 'Bills'
-            for t in tx_by_key[(s['match_account'],s['amount_minor'],s['match_description'],category)]:
+            for t in tx_by_key[(s['match_account'],s['amount_minor'],category)]:
+                if not matches(t['normalized_description'],s['match_description'],s['match_mode']):continue
                 posted=date.fromisoformat(t['posted_date'])
                 if abs((posted-due).days)>2:continue
                 # An overlapping standalone bill may have been paid manually.
                 if any(x['status']!='cancelled' and x['amount_minor']==r['amount_minor'] and
                        abs((date.fromisoformat(x['due_date'])-posted).days)<=2 and
-                       (normal(x['label'])==normal(r['label']) or normal(x['label'])==s['match_description'])
+                       (normal(x['label'])==normal(r['label']) or normal(x['label'])==s['match_description'] or
+                        (s['match_mode']!='exact' and sum(ch.isalnum() for ch in normal(x['label']))>=6 and normal(x['label']) in t['normalized_description']))
                        for x in one_offs):continue
                 candidates[r['id']].append(t);reverse[t['id']].append(r['id'])
         for _,r,_ in matchable:
@@ -99,13 +132,7 @@ def save(c,b,d):
         raise ValueError('Enter a valid recurring bill (not StepPay).')
     if not d-timedelta(days=366)<=anchor<=d+timedelta(days=366*5):
         raise ValueError('First due date must be within the past year or next five years.')
-    account=b.get('match_account') or None;desc=normal(str(b.get('match_description') or ''))
-    if bool(account)!=bool(desc) or len(desc)>1000:raise ValueError('For auto-match, choose an account and enter the exact bank description, or leave both blank.')
-    if account:
-        if kind=='other':raise ValueError('Auto-match is only for bills and subscriptions.')
-        account=int(account)
-        if not c.execute("SELECT 1 FROM accounts WHERE id=? AND type IN ('cash','savings')",(account,)).fetchone():
-            raise ValueError('Choose a cash or savings payment account.')
+    account,desc,mode=matching_fields(c,b,kind)
     edit=b.get('schedule_id');convert=b.get('convert_id')
     if edit and convert:raise ValueError('Choose edit or conversion, not both.')
     if edit:
@@ -124,8 +151,16 @@ def save(c,b,d):
         close(c,edit,'replaced',d)
     if convert:
         c.execute("UPDATE commitments SET status='cancelled' WHERE id=?",(convert,))
-    c.execute("INSERT INTO bill_schedules(label,kind,anchor,frequency,amount_minor,match_account,match_description) VALUES(?,?,?,?,?,?,?)",
-              (name,kind,anchor.isoformat(),freq,amount,account,desc))
+    c.execute("INSERT INTO bill_schedules(label,kind,anchor,frequency,amount_minor,match_account,match_description,match_mode) VALUES(?,?,?,?,?,?,?,?)",
+              (name,kind,anchor.isoformat(),freq,amount,account,desc,mode))
+    invalidate(c)
+
+def update_matching(c,b):
+    if b.get('acknowledge') is not True:raise ValueError('Confirm that automatic matches will be recalculated.')
+    s=c.execute("SELECT * FROM bill_schedules WHERE id=? AND state IN ('active','paused')",(b['id'],)).fetchone()
+    if not s:raise ValueError('Schedule not found or no longer editable.')
+    account,desc,mode=matching_fields(c,b,s['kind'])
+    c.execute('UPDATE bill_schedules SET match_account=?,match_description=?,match_mode=? WHERE id=?',(account,desc,mode,s['id']))
     invalidate(c)
 
 def close(c,sid,state,d):

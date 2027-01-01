@@ -56,6 +56,7 @@ def migrate(ledger):
                 finally:dst.close()
                 os.replace(tmp,dest)
         c.executescript(SCHEMA2+recurring_bills.SCHEMA)
+        recurring_bills.migrate(c)
         c.executemany('INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)',DEFAULTS.items())
         c.execute("INSERT OR IGNORE INTO planning_accounts(account_id,spendable) SELECT id,CASE WHEN type='cash' AND ?<2 THEN 1 ELSE 0 END FROM accounts",(version,))
         c.execute('PRAGMA user_version=2')
@@ -250,6 +251,7 @@ class Planning:
         with self.ledger.db() as c:
             c.execute('BEGIN IMMEDIATE')
             if b['action']=='reset':recurring_bills.override(c,b,d or today(),'reset')
+            elif b['action']=='matching':recurring_bills.update_matching(c,b)
             elif b['action'] in ('paused','cancelled'):recurring_bills.close(c,b['id'],b['action'],d or today())
             else:raise ValueError('Invalid schedule action.')
     def remove(self,b,d=None):
