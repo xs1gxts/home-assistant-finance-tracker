@@ -1,3 +1,8 @@
+# 1.3.6
+- Optional local UniSuper estimated balance from the latest confirmed snapshot, explicit allocation percentages, imported official daily cumulative returns and actual variable super cash movements.
+- Separate dated estimate history, missing-rate and cash coverage warnings, precise compounded return factors, re-anchor when a new statement snapshot or allocation is confirmed.
+- No automatic UniSuper data download, private account connection or fixed employer contribution prediction. No changes to confirmed balances or bank feed.
+
 # 1.3.5
 - Separate Overview cards for bank net worth (bank cash/savings minus debts, excluding manually tracked cash), Vanguard indicative or confirmed value and UniSuper confirmed balance. Remove the Safe to spend Overview box and explanation; underlying planning logic remains intact.
 - Automatically calculate a separate, dated Vanguard investment snapshot history using recorded holdings, recorded platform cash and dated prices.

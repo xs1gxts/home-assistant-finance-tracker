@@ -1,6 +1,7 @@
 'use strict';
 async function refreshPortfolio(){
  const data=await api('portfolio'), rows=data.accounts;
+ try{await refreshSuperEstimate()}catch(e){$('superEstimateSummary').textContent='UniSuper estimate unavailable.'}
  try{await refreshQuoteFeed()}catch(e){$('quoteFeedStatus').textContent='Quote feed status unavailable.'}
  options($('investmentSelect'),rows.filter(a=>a.type==='investment').map(a=>[a.id,a.label]),$('investmentSelect').value);
  options($('activitySelect'),rows.map(a=>[a.id,a.label]),$('activitySelect').value);
@@ -87,4 +88,60 @@ $('quoteFeedRefresh').addEventListener('click',async()=>{try{await refresh()}cat
 $('quoteFeedStop').addEventListener('click',async()=>{
  if(!confirm('Stop the quote feed and clear its stored key? Existing price history will remain.'))return;
  try{await api('quote-feed/stop',{});await refresh();message('Quote updates stopped.')}catch(e){message(e.message)}
+});
+
+let superState=null, superActiveAccount=null;
+const superOptionRow=(name='',initial='',contribution='')=>{
+ const row=el('div');row.className='fields';const sel=el('select');sel.setAttribute('aria-label','Investment option');options(sel,[['','Select an option'],...superState.options.map(x=>[x,x])],name);
+ const wrap=(label,child)=>{const l=el('label',label);l.append(child);return l};
+ const pct=(v)=>{const f=el('input');f.type='number';f.step='.0001';f.min=0;f.max=100;f.required=true;f.value=v;return f};
+ const rm=el('button','Remove option');rm.type='button';rm.onclick=()=>row.remove();
+ row.append(wrap('Investment option',sel),wrap('Current balance %',pct(initial)),wrap('Future contributions %',pct(contribution)),rm);return row;
+};
+function showSuperConfig(){
+ const a=superState.accounts.find(x=>String(x.id)===$('superAccount').value);
+ if(!a){$('superAnchor').textContent='No UniSuper account';$('superAllocationRows').replaceChildren();return}
+ $('superAnchor').textContent=a.confirmed?'Confirmed '+money(a.confirmed.amount_minor)+' on '+a.confirmed.as_of:'Confirm the actual UniSuper balance in Accounts first.';
+ if(superActiveAccount!==a.id){
+ superActiveAccount=a.id;
+ $('superAllocationRows').replaceChildren(...(a.allocations.length?a.allocations.map(r=>superOptionRow(r.option_name,Number(r.initial_weight)*100,Number(r.contribution_weight)*100)):[superOptionRow()]));
+ $('superConfigForm').elements.confirmed.checked=false;
+ }
+ $('superConfigForm').querySelector('button.primary').disabled=!a.confirmed;
+}
+async function refreshSuperEstimate(){
+ superState=await api('super-estimate');
+ const rows=superState.accounts.map(a=>[a.id,a.label]);
+ for(const id of ['superAccount','superMovementAccount','superCoverageAccount','superRatesAccount'])options($(id),rows,$(id).value);
+ showSuperConfig();
+ $('superEstimateSummary').replaceChildren(...superState.accounts.map(a=>{
+   const d=el('div');d.append(el('h3',a.label));
+   const e=a.estimate;
+   if(!e){d.append(planEmpty('No calculated estimate configured.'));return d}
+   d.append(metric('Estimated super balance',money(e.value_minor),e.latest_input_date?'Return data through '+e.latest_input_date+' · cash movements reviewed through '+e.covered_through+(e.cash_coverage_complete?'':' · additional cash movements may be missing')+(e.stale_prices?' · stale data':''):'No daily returns after the confirmed balance'));
+   d.append(el('p','Based on confirmed '+money(e.anchor_minor)+' on '+e.anchor_date+'. Contributions, fees and tax are actual recorded cash movements; relative returns and end-of-day movement timing are approximate.'));
+   if(e.reason)d.append(el('p',e.reason));
+   const h=el('details');h.append(el('summary','Calculated daily history · '+e.history.length+' days'),...e.history.map(x=>planRow(x.as_of,money(x.amount_minor)+(x.cash_coverage_complete?' · estimated':' · cash movements may be incomplete'))));d.append(h);return d;
+ }));
+}
+$('superAccount').addEventListener('change',showSuperConfig);
+$('superAddOption').addEventListener('click',()=>{if(superState&&$('superAllocationRows').children.length<superState.options.length)$('superAllocationRows').append(superOptionRow())});
+form('superConfigForm',async(b,f)=>{
+ const a=superState.accounts.find(x=>x.id===Number(b.account_id));
+ if(!a?.confirmed)throw Error('Confirm the UniSuper balance first.');
+ const allocations=[...$('superAllocationRows').children].map(r=>{const [sel,...inputs]=[...r.querySelectorAll('select,input')];return {option:sel.value,initial:inputs[0].value,contribution:inputs[1].value}});
+ await api('super-estimate/configure',{account_id:a.id,anchor_id:a.confirmed.id,allocations,confirmed:f.elements.confirmed.checked});superActiveAccount=null;await refresh();message('UniSuper estimate configured. Import dated returns next.');
+});
+form('superRatesForm',async(b,f)=>{
+ const file=$('superRatesFile').files[0];if(!file||file.size>1800000)throw Error('Choose the official CSV (1.8 MB maximum).');
+ const r=await api('super-estimate/rates',{account_id:Number(b.account_id),csv:await file.text(),confirmed:f.elements.confirmed.checked});
+ f.reset();await refresh();message('Imported '+r.daily_factors+' dated factors; latest CSV date '+r.last_date+'.');
+});
+form('superMovementForm',async(b,f)=>{
+ const csv=x=>'"'+String(x).replaceAll('"','""')+'"';
+ await api('portfolio/activity',{account_id:Number(b.account_id),csv:'reference,date,type,amount_aud,symbol,units,fee_aud\n'+[b.reference,b.date,b.type,b.amount,'','','0'].map(csv).join(',')});
+ f.reset();await refresh();message('Actual super movement recorded. Review cash movement coverage.');
+});
+form('superCoverageForm',async(b,f)=>{
+ await api('super-estimate/coverage',{account_id:Number(b.account_id),date:b.date,confirmed:f.elements.confirmed.checked});f.elements.confirmed.checked=false;await refresh();message('Cash movement coverage updated.');
 });

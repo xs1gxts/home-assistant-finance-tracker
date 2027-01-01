@@ -10,4 +10,6 @@ RUN PYTHONPATH=/app python /tmp/test_encrypted_storage.py && rm /tmp/test_encryp
 RUN PYTHONPATH=/app python /tmp/test_openfeed_live.py && rm /tmp/test_openfeed_live.py
 COPY tests/test_quote_feed.py /tmp/test_quote_feed.py
 RUN PYTHONPATH=/app python /tmp/test_quote_feed.py && rm /tmp/test_quote_feed.py
+COPY tests/test_super_valuation.py /tmp/test_super_valuation.py
+RUN PYTHONPATH=/app python /tmp/test_super_valuation.py && rm /tmp/test_super_valuation.py
 CMD ["python", "server.py"]

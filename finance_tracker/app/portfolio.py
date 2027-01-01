@@ -97,13 +97,22 @@ class Portfolio:
                 old=c.execute('SELECT * FROM portfolio_activity WHERE account_id=? AND reference=?',r[:2]).fetchone()
                 if old:
                     if tuple(old)!=r:raise ValueError('Reference already exists with different details; remove the old entry first.')
-                else:c.execute('INSERT INTO portfolio_activity VALUES(?,?,?,?,?,?,?,?)',r);inserted+=1
+                else:
+                    c.execute('INSERT INTO portfolio_activity VALUES(?,?,?,?,?,?,?,?)',r);inserted+=1
+                    if a['type']=='super':self._invalidate_super_coverage(c,i,r[2])
         return {'saved':inserted,'skipped':len(parsed)-inserted}
     def remove_activity(self,b):
         with self.ledger.db() as c:
             a=self.account(c,b)
-            c.execute('DELETE FROM portfolio_activity WHERE account_id=? AND reference=?',(a['id'],text(b['reference'])))
+            ref=text(b['reference'])
+            row=c.execute('SELECT as_of FROM portfolio_activity WHERE account_id=? AND reference=?',(a['id'],ref)).fetchone()
+            c.execute('DELETE FROM portfolio_activity WHERE account_id=? AND reference=?',(a['id'],ref))
+            if a['type']=='super' and row:self._invalidate_super_coverage(c,a['id'],row[0])
         return {'ok':True}
+    @staticmethod
+    def _invalidate_super_coverage(c,i,d):
+        if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='super_estimate_config'").fetchone():
+            c.execute("UPDATE super_estimate_config SET covered_through=MAX(anchor_date,MIN(covered_through,date(?,'-1 day'))) WHERE account_id=? AND anchor_date<?",(d,i,d))
     def view(self):
         now=today(); fy=now.replace(month=7,day=1)
         if now<fy:fy=fy.replace(year=fy.year-1)

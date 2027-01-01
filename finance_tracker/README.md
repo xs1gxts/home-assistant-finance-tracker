@@ -1,3 +1,7 @@
+# v1.3.6 — UniSuper estimate from recorded returns and actual cash movements
+
+Optional UniSuper estimate imports a user-downloaded public Super/TTR cumulative return CSV. Configure investment and contribution allocations from the member's latest confirmed statement; use actual posted contributions/deductions. See [SUPER_ESTIMATE_SETUP.md](SUPER_ESTIMATE_SETUP.md). No change to actual balances, no UniSuper login, no direct feed.
+
 # v1.3.5 – Separate financial overview and calculated investment history
 
 Overview now separates bank net worth, Vanguard and UniSuper. The bank figure excludes investment, super and manually tracked cash; debt is subtracted. Missing account balances are labelled as incomplete. Vanguard's indicative closing-price estimate is distinct from confirmed balances. Safe to spend is no longer displayed on Overview; backend planning continues unchanged. Calculated investment snapshots are reconstructed from dated recorded holdings, cash and prices without rewriting confirmed history.

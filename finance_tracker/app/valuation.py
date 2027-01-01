@@ -1,6 +1,7 @@
 """Read-only portfolio estimates shared by the investment and planning views."""
 from decimal import Decimal, ROUND_HALF_UP
 from datetime import date, timedelta
+from super_valuation import estimate_super
 
 def estimate(c,account_id,as_of):
     if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='portfolio_sets'").fetchone():
@@ -80,6 +81,7 @@ def current_estimated_worth(c,as_of,confirmed):
             if e and e['value_minor'] is not None and not e['later_activity'] and (a['balance_minor'] is None or (e['holdings_date']>=a['as_of'] and e['latest_input_date']>a['as_of'])):
                 a['display_minor']=e['value_minor'];a['display_source']='estimate';estimate_count+=1
                 stale_count+=int(e['stale_prices'] or e['stale_holdings'])
+        if a['type']=='super' and a['provider'].strip().casefold()=='unisuper':a['super_estimate']=estimate_super(c,a['id'],as_of)
         balances.append(a)
     known=[a for a in balances if a['display_minor'] is not None]
     missing=[a['label'] for a in balances if a['display_minor'] is None]
@@ -106,6 +108,9 @@ def overview_partitions(valuation):
                 a['display_minor']=a['balance_minor'];a['display_source']='confirmed' if a['balance_minor'] is not None else 'unknown'
             vanguard.append(a)
         elif a['type']=='super' and provider=='unisuper':
+            e=a.get('super_estimate')
+            if e and e['value_minor'] is not None and not e['stale_prices'] and e['latest_input_date']>a['as_of']:
+                a['display_minor']=e['value_minor'];a['display_source']='estimate';a['estimate']=e
             super_rows.append(a)
     def group(rows,field):
         known=[a for a in rows if a[field] is not None]
@@ -114,6 +119,6 @@ def overview_partitions(valuation):
         dates=[a['estimate']['latest_input_date'] if a in estimated else a['as_of'] for a in known]
         total=sum((-1 if a['type']=='debt' else 1)*a[field] for a in known) if known else None
         return {'amount_minor':total,'missing':len(rows)-len(known),'accounts':len(rows),
-                'estimated':bool(estimated),'stale':stale,
+                'estimated':bool(estimated),'stale':stale,'cash_coverage_incomplete':any('cash_coverage_complete' in a['estimate'] and not a['estimate']['cash_coverage_complete'] for a in estimated),
                 'oldest_date':min(dates,default=None),'latest_date':max(dates,default=None)}
-    return {'bank':group(bank,'balance_minor'),'vanguard':group(vanguard,'display_minor'),'unisuper':group(super_rows,'balance_minor')}
+    return {'bank':group(bank,'balance_minor'),'vanguard':group(vanguard,'display_minor'),'unisuper':group(super_rows,'display_minor')}
